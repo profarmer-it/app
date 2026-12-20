@@ -632,9 +632,7 @@ const PF = (() => {
       <h2 class="sezione">Da fare adesso</h2>
       <div class="scheda">${cose.length ? cose.join('') : '<p class="lista-vuota">Niente: tutto in ordine.</p>'}</div>
       ${assenti.length ? `<h2 class="sezione">Fuori oggi</h2><div class="scheda">${assenti.map(p =>
-        `<div class="riga"><span>${esc(nome(p))}</span><span class="dx">${TIPI[assenzaDel(p.id, oggi).tipo]}</span></div>`).join('')}</div>` : ''}
-      <p class="sotto">Easy è gratuita per i clienti piùLact. Per la tua stalla c’è anche
-        <a href="https://riposa.profarmer.it/" target="_blank" rel="noopener">Riposa</a>, il calcolo di piùLact e il promemoria del riordino.</p>`;
+        `<div class="riga"><span>${esc(nome(p))}</span><span class="dx">${TIPI[assenzaDel(p.id, oggi).tipo]}</span></div>`).join('')}</div>` : ''}`;
   }
   const piuMinuti = (hm, n) => { const [h, m] = hm.split(':').map(Number); const t = Math.min(1439, h * 60 + m + n); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 
