@@ -235,7 +235,8 @@ a.btn{text-decoration:none}
 
 /* la settimana a griglia, come il foglio Excel (31/10/2026) */
 .griglia{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--bordo);border-radius:var(--raggio);background:var(--fondo-2)}
-.griglia table{border-collapse:separate;border-spacing:0;min-width:860px;width:100%}
+.griglia table{border-collapse:separate;border-spacing:0;min-width:700px;width:100%}
+@media (max-width:1100px){.griglia tbody th{width:118px!important;min-width:118px!important}}  /* 20/12/2026: la domenica si vede anche sul tablet */
 .griglia th,.griglia td{border-bottom:1px solid var(--bordo);vertical-align:top;padding:0}
 .griglia thead th{font-size:13px;font-weight:800;padding:10px 6px;text-align:left;color:var(--testo-2);position:sticky;top:0;background:var(--fondo-2)}
 .griglia thead th.oggi{color:var(--arancio)}

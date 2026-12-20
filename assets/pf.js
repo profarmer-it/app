@@ -127,7 +127,7 @@ const PF = (() => {
     app().className = '';
     app().innerHTML = `<div class="accesso">
       <div class="testa-accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">${sceltaLingua('lingua-accesso')}</div>
-      <h1>${L('Entra nell’app Pro Farmer')}</h1>
+      <h1>${L('Entra in Easy')}</h1>
       <p class="sotto">${L('Scrivi la tua e-mail e tocca «Avanti». Se è la prima volta, ti mandiamo un codice di 6 cifre.')}</p>
       <form id="f-email" class="campo" novalidate>
         <label for="email">${L('La tua e-mail')}</label>
@@ -161,7 +161,7 @@ const PF = (() => {
     app().className = '';
     app().innerHTML = `<div class="accesso">
       <div class="testa-accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">${sceltaLingua('lingua-accesso')}</div>
-      <h1>${L('Entra nell’app Pro Farmer')}</h1>
+      <h1>${L('Entra in Easy')}</h1>
       <p class="sotto"><b>${esc(emailAccesso).replace('@', '@<wbr>')}</b> · <a href="#" id="altra-email">${L('Ho sbagliato e-mail')}</a></p>
       <form id="f-entra" class="campo" novalidate>
         <input type="email" name="email" autocomplete="username" value="${esc(emailAccesso)}" hidden>
@@ -476,7 +476,7 @@ const PF = (() => {
     // le aziende di chi entra e gli inviti aperti (92, 20/11/2026); se non risponde si va avanti
     return Promise.all([rpc('pf_area'), rpc('pf_mie_aziende').catch(() => null)]).then(([r, mie]) => {
       if (!r || !r.ok) {
-        if (DEMO) return mostraAccesso('Il tuo accesso all’app Pro Farmer non è attivo.');
+        if (DEMO) return mostraAccesso('Il tuo accesso a Easy non è attivo.');
         return richiesta();
       }
       A = r;
@@ -1202,7 +1202,7 @@ const PF = (() => {
         <table style="width:100%;border-collapse:collapse;font-size:9pt" border="1" cellpadding="3"><tr><th align="left">Giorno</th><th align="left">Entrate e uscite</th><th>Ore</th><th>Straord.</th><th align="left">Causale</th></tr>
         ${righeExcel(f).map(r => `<tr><td>${r.Giorno} ${r['Giorno della settimana'].slice(0, 3)}</td><td>${r['Entrate e uscite']}</td><td align="right">${Conti.hhmm(r['Ore lavorate'])}</td>
           <td align="right">${r.Straordinario ? Conti.hhmm(r.Straordinario) : ''}</td><td>${r.Causale}${r.Note ? ' · ' + r.Note : ''}</td></tr>`).join('')}</table>`).join('')}
-      <p style="font-size:8pt;margin-top:14px">Fatto con l'app Pro Farmer · Presenze e turni. Le correzioni del titolare restano nello storico dell'app.</p></div>`;
+      <p style="font-size:8pt;margin-top:14px">Fatto con Easy di Pro Farmer · presenze e turni. Le correzioni del titolare restano nello storico dell'app.</p></div>`;
     setTimeout(() => window.print(), 50);
   }
 

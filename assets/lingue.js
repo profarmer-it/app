@@ -164,7 +164,7 @@ const Lingue = (() => {
     'Lingua cambiata.': { en: 'Language changed.', pa: 'ਭਾਸ਼ਾ ਬਦਲ ਗਈ।', hi: 'भाषा बदल गई।', ur: 'زبان بدل گئی۔', bn: 'ভাষা বদলানো হয়েছে।', ar: 'تم تغيير اللغة.', ro: 'Limba a fost schimbată.', fr: 'Langue changée.' },
 
     // l'accesso
-    'Entra nell’app Pro Farmer': { en: 'Log in to the Pro Farmer app', pa: 'Pro Farmer ਐਪ ਵਿੱਚ ਦਾਖਲ ਹੋਵੋ', hi: 'Pro Farmer ऐप में लॉग इन करें', ur: 'Pro Farmer ایپ میں لاگ اِن کریں', bn: 'Pro Farmer অ্যাপে ঢুকুন', ar: 'ادخل إلى تطبيق Pro Farmer', ro: 'Intră în aplicația Pro Farmer', fr: 'Entrer dans l’appli Pro Farmer' },
+    'Entra in Easy': { en: 'Log in to Easy', pa: 'Easy ਵਿੱਚ ਦਾਖਲ ਹੋਵੋ', hi: 'Easy में लॉग इन करें', ur: 'Easy میں لاگ اِن کریں', bn: 'Easy-তে ঢুকুন', ar: 'ادخل إلى Easy', ro: 'Intră în Easy', fr: 'Entrer dans Easy' },
     'La tua e-mail': { en: 'Your e-mail', pa: 'ਤੁਹਾਡੀ ਈ-ਮੇਲ', hi: 'आपका ई-मेल', ur: 'آپ کی ای میل', bn: 'আপনার ই-মেইল', ar: 'بريدك الإلكتروني', ro: 'E-mailul tău', fr: 'Ton e-mail' },
     'La password': { en: 'Password', pa: 'ਪਾਸਵਰਡ', hi: 'पासवर्ड', ur: 'پاس ورڈ', bn: 'পাসওয়ার্ড', ar: 'كلمة المرور', ro: 'Parola', fr: 'Mot de passe' },
     'Mostra': { en: 'Show', pa: 'ਵੇਖੋ', hi: 'दिखाएँ', ur: 'دکھائیں', bn: 'দেখান', ar: 'إظهار', ro: 'Arată', fr: 'Voir' },
