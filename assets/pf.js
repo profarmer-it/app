@@ -341,6 +341,8 @@ const PF = (() => {
         if (!error || error.code === 'same_password') { toast(L('Password salvata.')); return dopo(); }
         if (error.code === 'weak_password' || /weak|pwned|leak/i.test(error.message))
           return rifai(L('Questa password è troppo facile, o è già finita in furti di dati su altri siti: scegline un’altra.'));
+        if (error.code === 'insufficient_aal' || /aal/i.test(error.message || ''))   // account con la verifica in due passaggi
+          return mostraAccesso(L('Questo account ha già una password: scrivi l’e-mail, tocca «Avanti» ed entra con quella.'));
         if (scaduto(error))
           return mostraAccesso(L('Il codice è scaduto: scrivi la tua e-mail e tocca «Avanti», ti mandiamo un codice nuovo.'));
         rifai(noRete());
@@ -481,6 +483,8 @@ const PF = (() => {
     return Promise.all([rpc('pf_area'), rpc('pf_mie_aziende').catch(() => null)]).then(([r, mie]) => {
       if (!r || !r.ok) {
         if (DEMO) return mostraAccesso('Il tuo accesso a Easy non è attivo.');
+        // Pro Farmer, amministratore di Easy, non ancora dentro un'azienda (100, 20/12/2026)
+        if (r && r.amministratore) return schermoAmministratore();
         return richiesta();
       }
       A = r;
@@ -614,6 +618,8 @@ const PF = (() => {
       chieste ? `<a class="riga cosa" href="#ferie"><span><b>${chieste === 1 ? 'Una richiesta' : chieste + ' richieste'}</b> di ferie o riposo da decidere</span><span class="chip nero">Apri</span></a>` : ''
     ].filter(Boolean);
     return `<div><p class="saluto">${saluto()}, ${esc(A.io.nome)}</p><p class="sotto">${esc(A.azienda.ragione)} · ${dataLunga(oggi)}</p></div>
+      ${A.io.pro_farmer ? `<div class="avviso">Sei dentro <b>${esc(A.azienda.ragione)}</b> come Pro Farmer: vedi e modifichi tutto, le modifiche restano firmate «Pro Farmer».
+        <a href="#aziende">Cambia azienda</a></div>` : ''}
       <div id="avvisi-box"></div>
       <a href="#oggi" class="scheda forte cifra-stalla" style="text-decoration:none">
         <span class="sotto">Adesso in stalla</span>
@@ -1220,8 +1226,8 @@ const PF = (() => {
      Dal 3/11/2026 dentro Easy, per l'amministratore (l'account Pieve
      Ecoenergia), non più in Riposa Pro: le richieste di chi ha creato
      l'account (abilita, collegando il cliente piùLact, o rifiuta col motivo),
-     le aziende con il piano, l'attivazione a mano. Si vedono aziende, piani,
-     persone e ultimo uso, mai le presenze dei dipendenti. */
+     le aziende con il piano, l'attivazione a mano. Dal 20/12/2026 (Giulio) l'amministratore
+     è Pro Farmer e con «Entra» lavora in ogni azienda come il titolare (100). */
   const PIANI = { regalo: 'Regalo piùLact', abbonamento: 'Abbonamento', prova: 'Prova 60 giorni' };
   const STATI_APP = { attivo: 'Attiva', sospeso: 'Sospesa', chiuso: 'Chiusa' };
   let amm = null;   // { richieste, aziende, clienti }
@@ -1231,6 +1237,20 @@ const PF = (() => {
     return `<p class="sotto"><a href="#altro">‹ Impostazioni</a></p>
       <button class="btn" data-az="attiva-azienda">+ Attiva Easy per un’azienda</button>
       <div id="aziende-dati">${amm ? disegnaAziende() : '<p class="lista-vuota">Carico le aziende…</p>'}</div>`;
+  }
+  // Pro Farmer senza un'azienda scelta: l'elenco delle aziende con «Entra»
+  function schermoAmministratore() {
+    fermaOrologio();
+    app().className = '';
+    app().innerHTML = `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
+      <h1>Aziende di Easy</h1><p class="sotto">Scegli l’azienda in cui entrare. Vedi e modifichi tutto come il titolare; le modifiche restano firmate «Pro Farmer».</p>
+      <div id="amm-elenco"><p class="lista-vuota">Carico le aziende…</p></div>
+      <button class="btn sec" data-az="esci">Esci</button></div>`;
+    rpc('pf_gestione').then(az => {
+      const el = document.getElementById('amm-elenco'); if (!el) return;
+      el.innerHTML = (az || []).map(a => `<button class="btn chiaro pieno" data-az="entra-azienda" data-id="${a.id}" style="margin-bottom:8px">${esc(a.ragione)}${a.comune ? ' · ' + esc(a.comune) : ''}</button>`).join('')
+        || '<p class="lista-vuota">Ancora nessuna azienda.</p>';
+    }).catch(e => { const el = document.getElementById('amm-elenco'); if (el) el.innerHTML = `<p class="errore">${esc(motivo(e))}</p>`; });
   }
   function caricaAziende() {
     return Promise.all([rpc('pf_richieste_gestione'), rpc('pf_gestione'), rpc('pf_clienti_piulact')])
@@ -1270,6 +1290,8 @@ const PF = (() => {
             <div class="campo"><label>Prezzo al mese (€)</label><input type="number" step="0.01" min="0" name="prezzo_mese" value="${esc(b.prezzo_mese ?? '')}"></div></div>
           <div class="campo"><label>Nota</label><input name="nota" value="${esc(b.nota || '')}"></div>
           <p class="errore"></p><button class="btn">Salva il piano</button></form></details>` : ''}
+        ${A && A.azienda && A.azienda.id === a.id ? '<p class="sotto"><b>Sei dentro questa azienda.</b></p>'
+          : `<button class="btn" data-az="entra-azienda" data-id="${a.id}">Entra in questa azienda</button>`}
         ${t.id ? `<button class="btn sec" data-az="invita-titolare" data-id="${t.id}">${t.invitato ? 'Rimanda l’accesso al titolare' : 'Manda l’accesso al titolare'}</button>` : ''}</div>`;
     };
     return `<h2 class="sezione">Richieste da decidere${attesa.length ? ` · ${attesa.length}` : ''}</h2>
@@ -1279,7 +1301,7 @@ const PF = (() => {
       ${decise.length ? `<h2 class="sezione">Richieste decise (ultimi 60 giorni)</h2><div class="scheda">${decise.slice(0, 15).map(r =>
         `<div class="riga"><span><b>${esc(r.ragione)}</b><br><span class="sotto">${esc(r.nome)} ${esc(r.cognome || '')} · ${esc(r.email)}${r.motivo ? ' · ' + esc(r.motivo) : ''}</span></span>
           <span class="chip${r.stato === 'abilitata' ? ' verde' : ' rosso'}">${r.stato === 'abilitata' ? 'abilitata' : 'rifiutata'} il ${dataIt(Conti.roma(r.decisa).giorno)}</span></div>`).join('')}</div>` : ''}
-      <p class="sotto">Qui si vedono le aziende e i piani, mai le presenze dei dipendenti.</p>`;
+      <p class="sotto">Con «Entra» vedi e modifichi l’azienda come il suo titolare; le modifiche restano firmate «Pro Farmer».</p>`;
   }
   function invitaTitolare(id) {
     return collegamento().functions.invoke('pf-invita', { body: { id } }).then(({ data, error }) => !error && !!(data && data.ok)).catch(() => false);
@@ -1516,6 +1538,14 @@ const PF = (() => {
   /* -------------------------------------- la nomina e i documenti (30/10/2026) */
   function vNomina() {
     app().className = '';
+    if (A.io.pro_farmer) {   // Pro Farmer non accetta la nomina al posto del titolare
+      app().innerHTML = `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
+        <h1>Nomina da accettare</h1><p class="sotto">Il titolare di ${esc(A.azienda.ragione)} deve ancora accettare la nomina: finché non lo fa, l’azienda non lavora.</p>
+        ${A.mie.aziende.length > 1 ? '<button class="btn" data-az="cambia-azienda">Cambia azienda</button>' : ''}
+        <button class="btn sec" data-az="amm-elenco">Aziende di Easy</button>
+        <button class="btn sec" data-az="esci">Esci</button></div>`;
+      return;
+    }
     if (!titolare()) {
       app().innerHTML = barraDemo() + `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
         <h1>${L('Quasi pronta')}</h1><p class="sotto">${L('Il titolare di {azienda} deve ancora completare l’attivazione di Easy. Appena l’ha fatto, riapri l’app.', { azienda: esc(A.azienda.ragione) })}</p>
@@ -1529,7 +1559,7 @@ const PF = (() => {
           come responsabile del trattamento. Per questo serve la nomina (art. 28 GDPR). In breve:</p>
         <div class="scheda"><ul class="punti">
           <li>Pro Farmer usa i dati <b>solo per far funzionare l'app</b>, mai per altri scopi.</li>
-          <li><b>Pro Farmer non guarda le presenze</b> dei tuoi dipendenti, se non quando gli chiedi assistenza.</li>
+          <li><b>Pro Farmer può vedere e correggere i dati</b> della tua azienda in Easy, per assistenza e manutenzione: ogni sua modifica resta firmata «Pro Farmer».</li>
           <li>Niente dati biometrici, niente posizione in continuo; i dati stanno in Unione europea.</li>
           <li>A te tocca dare l'informativa ai dipendenti: il modello pronto è in Impostazioni → Documenti.</li>
           <li>Puoi esportare tutto quando vuoi; alla fine del servizio hai 30 giorni per scaricare i dati.</li>
@@ -1796,6 +1826,13 @@ const PF = (() => {
       rpc('pf_scegli_azienda', { p_azienda: b.dataset.id }).then(() => { location.hash = ''; return carica(); })
         .catch(e => { b.disabled = false; toast(motivo(e)); });
     },
+    'entra-azienda': b => {   // Pro Farmer entra in un'azienda come il titolare (100)
+      if (codaMia()) return toast(L('Prima devono partire le timbrature salvate sul telefono: aspetta che torni la rete.'));
+      b.disabled = true;
+      rpc('pf_entra_azienda', { p_azienda: b.dataset.id }).then(() => { location.hash = ''; return carica(); })
+        .catch(e => { b.disabled = false; toast(motivo(e)); });
+    },
+    'amm-elenco': () => schermoAmministratore(),
     'stampa-doc': () => stampaDoc(documento.ultimo || ''),
     'accetta-nomina': b => {
       const ok = document.getElementById('nomina-ok');

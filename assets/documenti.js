@@ -14,7 +14,7 @@
    ========================================================================== */
 
 const Documenti = (() => {
-  const VERSIONE = 'nomina-2026-11-v6';   // v6 (7/11): la posizione della timbratura in un registro di 30 giorni, consultato solo in casi straordinari, al posto di dentro/fuori; v5 (31/10): niente più PIN né tablet, in più la paga oraria e i lavori del giorno; v4: Cloudflare Turnstile; v3: il dipendente timbra dal suo account
+  const VERSIONE = 'nomina-2026-12-v7';   // v7 (20/12, Giulio): Pro Farmer può consultare e correggere i dati dell'azienda (un solo account, modifiche firmate); v6 (7/11): la posizione della timbratura in un registro di 30 giorni, consultato solo in casi straordinari, al posto di dentro/fuori; v5 (31/10): niente più PIN né tablet, in più la paga oraria e i lavori del giorno; v4: Cloudflare Turnstile; v3: il dipendente timbra dal suo account
   const CONDIZIONI = 'condizioni-easy-2026-11-v1';
   const PF = 'Pro Farmer S.r.l.s., Via Milazzo 19, 26100 Cremona (CR), P.IVA 01797050190, info@profarmer.it';
   const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -62,8 +62,10 @@ alla disciplina del lavoro, compreso l’art. 4 della legge 300/1970; inserisce 
 <h3>5. Riservatezza e sicurezza</h3>
 <p>Il Responsabile autorizza al trattamento solo persone vincolate alla riservatezza e adotta misure adeguate ai sensi dell’art. 32 GDPR, fra cui:
 accesso con e-mail e codice temporaneo; separazione dei dati per azienda e per ruolo a livello di database; dati in transito cifrati (HTTPS);
-storico non modificabile delle timbrature; copie di sicurezza del fornitore del database. <b>Il Responsabile non consulta le presenze dei dipendenti</b>,
-salvo richiesta di assistenza del Titolare e limitatamente a essa.</p>
+storico non modificabile delle timbrature; copie di sicurezza del fornitore del database. <b>Il Titolare autorizza il Responsabile a consultare
+e correggere i dati dell’azienda in Easy</b> (presenze, assenze, persone, regole) per assistenza, controllo del corretto funzionamento e manutenzione del servizio,
+tramite un solo account di Pro Farmer riservato a personale autorizzato; ogni modifica del Responsabile resta registrata a suo nome, è visibile al Titolare
+e non sostituisce le decisioni del Titolare sul rapporto di lavoro. Il registro delle posizioni resta consultabile con le stesse regole del Titolare (motivo scritto e traccia).</p>
 
 <h3>6. Sub-responsabili</h3>
 <p>Il Titolare autorizza in via generale il Responsabile a servirsi dei fornitori seguenti, vincolati a obblighi equivalenti:</p>
@@ -125,7 +127,7 @@ La password è personale: non darla ai colleghi, non timbrare per loro e non far
 
 <h3>Chi li vede</h3>
 <p>Il titolare e chi in azienda gestisce il personale; il consulente del lavoro${consulente ? ` (${e(consulente)})` : ''}, per le paghe;
-Pro Farmer e i suoi fornitori tecnici (database in Unione europea, invio e-mail e notifiche), solo per far funzionare l’app.
+Pro Farmer, per conto dell’azienda, per assistenza e per far funzionare l’app, e i suoi fornitori tecnici (database in Unione europea, invio e-mail e notifiche).
 I colleghi vedono solo se sei presente o assente, non il motivo.</p>
 
 <h3>Per quanto tempo</h3>
