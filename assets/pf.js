@@ -502,7 +502,8 @@ const PF = (() => {
       }
       linguaScelta = false;
       impostaLingua(A.io.ruolo === 'titolare' ? 'it' : (A.io.lingua || leggi('pf-lingua', null) || 'it'), A.io.ruolo !== 'titolare');
-      if (A.persone && !A.persone.find(p => p.id === A.io.id)) A.persone.push(A.io);
+      // Pro Farmer (persona nascosta, 100) non entra negli elenchi: niente righe sue in Oggi, Mese, Excel
+      if (A.persone && !A.io.pro_farmer && !A.persone.find(p => p.id === A.io.id)) A.persone.push(A.io);
       svuotaCoda();
       // in più aziende e non ancora scelta: si sceglie; un invito nuovo: si decide (o «Decido dopo»)
       if (A.mie.aziende.length > 1 && !A.mie.scelta) return schermoScegli();
@@ -572,6 +573,7 @@ const PF = (() => {
     if (!A.attiva) {
       app().innerHTML = barraDemo() + `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
         <h1>${L('Easy è in pausa')}</h1><p class="sotto">${L('Per la tua azienda l’app non è attiva in questo momento. Chiedi al titolare.')}</p>
+        ${amministratore() ? '<button class="btn" data-az="amm-elenco">Aziende di Easy</button>' : ''}
         <button class="btn sec" data-az="esci">${L('Esci')}</button></div>`;
       return;
     }
@@ -1375,12 +1377,27 @@ const PF = (() => {
       .catch(e => { b.disabled = false; b.textContent = 'Salva il piano'; err.textContent = 'Non salvato: ' + motivo(e); });
   });
 
+  // le modifiche fatte da Pro Farmer, come promette la nomina v7 (102, 20/12/2026): il titolare le vede qui
+  const COSE_PF = { pf_persone: 'scheda di una persona', pf_aziende: 'regole dell’azienda', pf_timbrature: 'timbratura',
+    pf_assenze: 'ferie o riposo', pf_turni: 'turno', pf_turni_tipo: 'turno-tipo', pf_lavori: 'lavoro del giorno', pf_mansioni: 'compito',
+    pf_paghe: 'paga oraria', pf_settimane: 'settimana pubblicata', pf_telefoni: 'telefono', pf_posizioni_consultate: 'consultazione della posizione',
+    pf_punti: 'punto di timbratura' };
+  const AZIONI_PF = { insert: 'aggiunta', update: 'cambiata', delete: 'tolta' };
+  function modifichePf() {
+    const m = A.modifiche_pf || [];
+    if (!m.length || A.io.pro_farmer) return '';
+    return `<details class="scheda"><summary><b>Modifiche di Pro Farmer · ${m.length}</b> <span class="sotto">ultimi 90 giorni</span></summary>
+      ${m.slice(0, 60).map(x => { const r = Conti.roma(x.quando), p = x.persona ? persona(x.persona) : null;
+        return `<div class="riga"><span>${esc(COSE_PF[x.cosa] || x.cosa)} ${esc(AZIONI_PF[x.azione] || x.azione)}${p ? ' · ' + esc(nome(p)) : ''}</span>
+          <span class="dx">${dataIt(r.giorno)} ${r.ora}</span></div>`; }).join('')}</details>`;
+  }
   function vAltro() {
     const persone = A.persone;
     const nr = Number(A.io.richieste_easy || 0);
     return `${amministratore() ? `<h2 class="sezione">Amministrazione di Easy</h2>
       <a class="scheda riga cosa" href="#aziende" style="border:0"><span><b>Aziende di Easy</b><br><span class="sotto">Richieste di attivazione, aziende e piani</span></span>
         <span class="dx">${nr ? `<span class="chip arancio">${nr} da decidere</span>` : '›'}</span></a>` : ''}
+      ${modifichePf()}
       <h2 class="sezione">Persone</h2>
       <div class="scheda">${persone.map(p => `<button class="persona" style="width:100%;text-align:left" data-az="persona" data-id="${p.id}">
         <span class="avatar">${iniziale(p)}</span><span class="chi"><b>${esc(nome(p))}${p.attivo === false ? ' · non più attivo' : ''}</b>
