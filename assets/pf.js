@@ -489,6 +489,8 @@ const PF = (() => {
         if (DEMO) return mostraAccesso('Il tuo accesso a Easy non è attivo.');
         // Pro Farmer, amministratore di Easy, non ancora dentro un'azienda (100, 20/12/2026)
         if (r && r.amministratore) return schermoAmministratore();
+        // l'amministratore entra solo con la verifica in due passaggi (102, 20/12/2026)
+        if (r && r.serve_mfa) return schermoDuePassaggi();
         return richiesta();
       }
       A = r;
@@ -1243,6 +1245,34 @@ const PF = (() => {
       <div id="aziende-dati">${amm ? disegnaAziende() : '<p class="lista-vuota">Carico le aziende…</p>'}</div>`;
   }
   // Pro Farmer senza un'azienda scelta: l'elenco delle aziende con «Entra»
+  // il codice dell'app di autenticazione per l'amministratore di Easy (102): senza, niente dati delle aziende
+  function schermoDuePassaggi() {
+    fermaOrologio();
+    app().className = '';
+    app().innerHTML = `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
+      <h1>Verifica in due passaggi</h1><p class="sotto">Questo account vede tutte le aziende di Easy: scrivi il codice di 6 cifre dell’app di autenticazione sul tuo telefono.</p>
+      <form id="f-mfa"><input id="mfa-codice" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required>
+      <p class="errore" id="mfa-err"></p><button class="btn pieno" type="submit">Conferma</button></form>
+      <button class="btn sec" data-az="esci">Esci</button></div>`;
+    const f = document.getElementById('f-mfa');
+    f.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const err = document.getElementById('mfa-err'), b = f.querySelector('.btn'), codice = document.getElementById('mfa-codice').value.replace(/\D/g, '');
+      err.textContent = ''; b.disabled = true; b.textContent = 'Controllo…';
+      try {
+        const au = collegamento().auth;
+        const { data: fat, error: e1 } = await au.mfa.listFactors(); if (e1) throw e1;
+        const totp = (fat && fat.totp || []).find(x => x.status === 'verified');
+        if (!totp) throw new Error('Su questo account non c’è un’app di autenticazione: chiedi a Claude di aggiungerla.');
+        const { error: e2 } = await au.mfa.challengeAndVerify({ factorId: totp.id, code: codice }); if (e2) throw e2;
+        carica();
+      } catch (e) {
+        b.disabled = false; b.textContent = 'Conferma';
+        err.textContent = /invalid|code/i.test(e.message || '') ? 'Codice sbagliato o scaduto: riprova con quello nuovo.' : motivo(e);
+      }
+    });
+    document.getElementById('mfa-codice').focus();
+  }
   function schermoAmministratore() {
     fermaOrologio();
     app().className = '';
