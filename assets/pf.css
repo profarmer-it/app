@@ -418,3 +418,6 @@ html[data-tema="chiaro"]{color-scheme:light}
 #mfa-codice{background:var(--fondo);border:1.5px solid var(--bordo);border-radius:12px;padding:12px;font-size:22px;letter-spacing:.3em;text-align:center;width:100%;min-height:52px;font-variant-numeric:tabular-nums}
 #mfa-codice:focus{border-color:var(--arancio);outline:0}
 #f-mfa{display:flex;flex-direction:column;gap:10px}
+
+/* il logo del menu non si allarga (20/12/2026) */
+.logo-menu{align-self:flex-start;flex:none;object-fit:contain}
