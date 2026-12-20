@@ -563,6 +563,7 @@ const PF = (() => {
       <button id="demo-ricomincia">Ricomincia</button></div>`;
   }
 
+  let ultimaVista = null;
   function disegna() {
     if (!A) return;
     fermaOrologio();
@@ -583,13 +584,15 @@ const PF = (() => {
     app().innerHTML = barraDemo()
       + (titolo ? `<header class="testa"><h1>${titolo}</h1>${v === 'oggi' ? '' : ''}</header>`
         : `<header class="testa"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer"></header>`)
-      + `<main class="corpo" id="corpo">${da()}</main>`
-      + `<nav class="menu" aria-label="Menu"><div class="dentro">${voci().map(([k, t]) =>
+      // l'entrata della pagina si anima solo cambiando pagina, non a ogni aggiornamento dei dati (20/12/2026)
+      + `<main class="corpo${v !== ultimaVista ? ' entra' : ''}" id="corpo">${da()}</main>`
+      + `<nav class="menu" aria-label="Menu"><div class="dentro"><img class="logo logo-menu" src="assets/logo-bianco.png" alt="">${voci().map(([k, t]) =>
         `<a href="#${k}" class="${k === v ? 'su' : ''}"${k === v ? ' aria-current="page"' : ''}>${svg(k)}${t}`
         + (k === 'ferie' && daDecidere ? `<span class="pallino">${daDecidere}</span>` : '') + '</a>').join('')}</div></nav>`;
     if (v === 'timbra') avviaOrologio();
     riempiAvvisi();
-    window.scrollTo(0, 0);
+    if (v !== ultimaVista) window.scrollTo(0, 0);
+    ultimaVista = v;
   }
 
   /* ----------------------------------------------------------------- home */
@@ -784,7 +787,9 @@ const PF = (() => {
   function esito(ok, titolo, testo, dopo) {
     const el = document.createElement('div');
     el.className = 'esito ' + (ok ? 'ok' : 'no'); el.setAttribute('role', 'alert');
-    el.innerHTML = `<div class="segno">${ok ? '✓' : '!'}</div><h2>${esc(titolo)}</h2><p>${esc(testo)}</p>
+    el.innerHTML = `<div class="segno">${ok
+      ? '<svg viewBox="0 0 48 48" aria-hidden="true"><path class="spunta-tratto" d="M13 25l8 8 15-17" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+      : '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 12v15" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><circle cx="24" cy="35.5" r="3.2" fill="currentColor"/></svg>'}</div><h2>${esc(titolo)}</h2><p>${esc(testo)}</p>
       <button class="btn sec" style="margin-top:12px">${L('Chiudi')}</button>`;
     document.body.appendChild(el);
     if (navigator.vibrate) navigator.vibrate(ok ? 80 : [60, 60, 60]);
@@ -1743,7 +1748,8 @@ const PF = (() => {
 
   /* ---------------------------------------------------- fogli (modali) */
   function foglio(titolo, html, dopo) {
-    chiudiFoglio();
+    document.querySelectorAll('.velo').forEach(x => x.remove());
+    daDoveFoglio = document.activeElement;
     const v = document.createElement('div');
     v.className = 'velo';
     v.innerHTML = `<div class="foglio" role="dialog" aria-modal="true" aria-label="${esc(titolo)}">
@@ -1756,7 +1762,17 @@ const PF = (() => {
     const primo = f.querySelector('input,select,textarea'); if (primo && matchMedia('(pointer:fine)').matches) primo.focus();
     return f;
   }
-  function chiudiFoglio() { document.querySelectorAll('.velo').forEach(v => v.remove()); }
+  // 20/12/2026: il foglio scende invece di sparire, Esc lo chiude, il focus torna dove era
+  let daDoveFoglio = null;
+  function chiudiFoglio() {
+    const veli = document.querySelectorAll('.velo:not(.esce)');
+    if (!veli.length) return;
+    const lento = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    veli.forEach(v => { if (!lento) { v.remove(); return; } v.classList.add('esce'); setTimeout(() => v.remove(), 170); });
+    const d = daDoveFoglio; daDoveFoglio = null;
+    if (d && d.isConnected && d.focus) d.focus({ preventScroll: true });
+  }
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && document.querySelector('.velo:not(.esce)')) chiudiFoglio(); });
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape') chiudiFoglio(); });
   function salvaE(funz, args, msg, f) {
     const b = f && f.querySelector('.btn:not(.chiaro):not(.sec):not(.rosso)');

@@ -302,3 +302,111 @@ a.btn{text-decoration:none}
   #app.largo{max-width:1100px}
 }
 .campo .scelta-lingua{max-width:100%;width:100%;min-height:48px;border-radius:12px;font-size:16px}
+
+/* ===== Rifinitura grafica del 20/12/2026 ===================================
+   Stessa identità (grafite e arancio, Inter): movimento che spiega cosa succede,
+   stati al passaggio del mouse, computer e tablet usati meglio. */
+:root{--esce:cubic-bezier(.16,1,.3,1)}
+::selection{background:var(--arancio);color:var(--inchiostro)}
+html{scrollbar-color:var(--fondo-3) transparent}
+input,textarea{caret-color:var(--arancio)}
+
+/* entrata della pagina: il contenuto sale appena, uno dopo l'altro (massimo 6) */
+@keyframes pf-entra{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.corpo.entra>*{animation:pf-entra .32s var(--esce) both}
+.corpo.entra>*:nth-child(2){animation-delay:.03s}.corpo.entra>*:nth-child(3){animation-delay:.06s}
+.corpo.entra>*:nth-child(4){animation-delay:.09s}.corpo.entra>*:nth-child(5){animation-delay:.12s}
+.corpo.entra>*:nth-child(n+6){animation-delay:.15s}
+
+/* fogli: il velo si scurisce, il foglio sale dal basso */
+@keyframes pf-velo{from{background:rgba(0,0,0,0)}}
+@keyframes pf-sale{from{transform:translateY(100%)}}
+.velo{animation:pf-velo .22s ease-out both;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+.foglio{animation:pf-sale .34s var(--esce) both;box-shadow:0 -10px 40px rgba(0,0,0,.35)}
+.foglio::before{content:"";align-self:center;width:40px;height:4px;border-radius:2px;background:var(--bordo);margin:-8px 0 -4px;flex:none}
+
+/* avviso in basso */
+@keyframes pf-toast{from{opacity:0;transform:translate(-50%,12px)}}
+.toast{animation:pf-toast .26s var(--esce) both}
+
+/* il momento della timbratura: il cerchio arriva, l'anello si allarga una volta */
+@keyframes pf-segno{0%{transform:scale(.4);opacity:0}60%{opacity:1}100%{transform:scale(1)}}
+@keyframes pf-anello{from{transform:scale(1);opacity:.55}to{transform:scale(1.9);opacity:0}}
+@keyframes pf-testo{from{opacity:0;transform:translateY(6px)}}
+.esito .segno{position:relative;animation:pf-segno .46s var(--esce) both}
+.esito .segno::after{content:"";position:absolute;inset:0;border-radius:50%;border:3px solid currentColor;animation:pf-anello .9s .12s var(--esce) both}
+.esito.ok .segno::after{border-color:var(--verde)}.esito.no .segno::after{border-color:var(--rosso)}
+.esito h2,.esito p{animation:pf-testo .36s .14s var(--esce) both}
+
+/* chi è dentro adesso: un battito lento sul pallino verde */
+@keyframes pf-battito{0%{box-shadow:0 0 0 0 rgba(91,192,138,.55)}70%,100%{box-shadow:0 0 0 7px rgba(91,192,138,0)}}
+.persona .avatar.dentro::after{animation:pf-battito 2.4s ease-out infinite}
+
+/* pulsanti e righe toccabili: risposta immediata */
+.btn,.menu a,.navsett button,.giorni-scelta button,.turno,.riga-giorno,.persona,.tema-scelta button,.foglio .chiudi,.testa .indietro{transition:background-color .15s,color .15s,box-shadow .15s,filter .15s,transform .12s}
+.btn:active,.navsett button:active,.giorni-scelta button:active,.turno:active{transform:scale(.97)}
+@media (hover:hover){
+  .btn:not([disabled]):hover{filter:brightness(1.08)}
+  .btn.sec:hover,.navsett button:hover,.foglio .chiudi:hover,.testa .indietro:hover,.giorni-scelta button:not([aria-selected="true"]):hover{background:var(--bordo)}
+  .btn.chiaro:hover{box-shadow:inset 0 0 0 1.5px var(--testo-3)}
+  .menu a:not(.su):hover{color:var(--testo);background:rgba(255,255,255,.04)}
+  button.persona:hover,button.riga:hover,.riga-giorno:hover,a.riga.cosa:hover{background:rgba(255,255,255,.035);border-radius:10px}
+  .turno:hover{background:var(--bordo)}
+  html[data-tema="chiaro"] .menu a:not(.su):hover,html[data-tema="chiaro"] button.persona:hover,html[data-tema="chiaro"] .riga-giorno:hover{background:rgba(0,0,0,.04)}
+}
+.btn[disabled]{cursor:default}
+details>summary{cursor:pointer}
+
+/* il logo nel menu si vede solo sul computer */
+.logo-menu{display:none}
+
+/* tablet: più respiro */
+@media (min-width:700px) and (max-width:999px){
+  #app{max-width:680px}
+  .corpo{padding-left:24px;padding-right:24px}
+  .testa{padding-left:24px;padding-right:24px}
+}
+/* computer: colonna più larga, menu col marchio, fogli al centro come finestre */
+@media (min-width:1000px){
+  #app{max-width:760px}
+  .corpo{padding:20px 32px 48px;gap:14px}
+  .testa{padding:28px 32px 4px}
+  .testa h1{font-size:26px}
+  .testa .logo{display:none}
+  .saluto{font-size:34px}
+  .menu{background:var(--fondo-basso)}
+  .logo-menu{display:block;height:30px;width:auto;margin:4px 14px 28px}
+  html[data-tema="chiaro"] .logo-menu{content:url(logo-nero.png)}
+  .menu a.su{background:var(--fondo-2);box-shadow:inset 0 0 0 1px var(--bordo)}
+  .velo{align-items:center}
+  @keyframes pf-sale-centro{from{opacity:0;transform:translateY(16px) scale(.98)}}
+  .foglio{border-radius:22px;max-height:86dvh;padding:22px 22px 22px;animation-name:pf-sale-centro;box-shadow:0 24px 70px rgba(0,0,0,.5)}
+  .foglio::before{display:none}
+  .toast{bottom:32px;left:calc(50% + 112px)}
+  .barra-demo{border-radius:0 0 14px 14px}
+}
+@media (prefers-reduced-motion:reduce){
+  .corpo.entra>*,.foglio,.toast,.esito .segno,.esito h2,.esito p{animation:pf-dissolve .2s ease-out both!important}
+  .esito .segno::after,.persona .avatar.dentro::after{animation:none!important}
+}
+@keyframes pf-dissolve{from{opacity:0}}
+/* segno della timbratura disegnato (20/12/2026): la spunta si traccia dopo l'arrivo del cerchio */
+.esito .segno svg{width:56px;height:56px}
+@keyframes pf-traccia{from{stroke-dashoffset:40}to{stroke-dashoffset:0}}
+.esito .spunta-tratto{stroke-dasharray:40;animation:pf-traccia .38s .2s var(--esce) both}
+/* chiusura del foglio */
+@keyframes pf-scende{to{transform:translateY(100%)}}
+@keyframes pf-velo-via{to{background:rgba(0,0,0,0);backdrop-filter:none}}
+.velo.esce{pointer-events:none;animation:pf-velo-via .17s ease-in forwards}
+.velo.esce .foglio{animation:pf-scende .17s ease-in forwards}
+@media (min-width:1000px){@keyframes pf-via-centro{to{opacity:0;transform:translateY(10px) scale(.98)}}.velo.esce .foglio{animation-name:pf-via-centro}}
+@media (prefers-reduced-motion:reduce){.esito .spunta-tratto{animation:none!important;stroke-dasharray:none}}
+
+:root{color-scheme:dark}
+html[data-tema="chiaro"]{color-scheme:light}
+@media (min-width:1000px){
+  [dir="rtl"] body{padding-left:0;padding-right:224px}
+  [dir="rtl"] .menu{left:auto;right:0;border-right:0;border-left:1px solid var(--bordo)}
+  [dir="rtl"] .menu .pallino{margin:0 auto 0 0}
+  [dir="rtl"] .toast{left:calc(50% - 112px)}
+}
