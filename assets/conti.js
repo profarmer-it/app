@@ -59,7 +59,9 @@ const Conti = (() => {
         out.push({ entrata: aperta, uscita: x });
         aperta = null;
       } else {
-        out.push({ entrata: null, uscita: x });                    // uscita senza entrata
+        // uscita senza entrata, o più di 20 ore dopo: l'entrata resta senza uscita (non sparisce) (20/12/2026)
+        if (aperta) out.push({ entrata: aperta, uscita: null });
+        out.push({ entrata: null, uscita: x });
         aperta = null;
       }
     }
@@ -89,18 +91,25 @@ const Conti = (() => {
       (perGiorno[g] = perGiorno[g] || []).push(c);
     }
     const ass = assenzeGiorno(assenze, persona.id);
-    const contratto = Number(persona.ore_giorno || 8);
-    const pausaDopo = Number(regole.pausa_dopo_ore || 6), pausaMin = Number(regole.pausa_minuti || 0);
+    // 9 ore come nel contatore e nell'«oltre l'orario»; pausa_dopo_ore 0 vale 0 (20/12/2026)
+    const contratto = Number(persona.ore_giorno || 9);
+    const pausaDopo = regole.pausa_dopo_ore == null || regole.pausa_dopo_ore === '' ? 6 : Number(regole.pausa_dopo_ore);
+    const pausaMin = Number(regole.pausa_minuti || 0);
 
     const giorni = giorniDelMese(mese).map(g => {
       const cc = perGiorno[g] || [];
-      let lavoro = 0, mancante = false;
+      let lavoro = 0, mancante = false, tratto = 0;
       for (const c of cc) {
-        if (c.entrata && c.uscita) lavoro += (new Date(c.uscita.quando) - new Date(c.entrata.quando)) / 3600e3;
+        if (c.entrata && c.uscita) {
+          const h = (new Date(c.uscita.quando) - new Date(c.entrata.quando)) / 3600e3;
+          lavoro += h; tratto = Math.max(tratto, h);
+        }
         // chi è dentro adesso non ha ancora l'uscita: manca solo dopo 14 ore
         else if (c.uscita || Date.now() - new Date(c.entrata.quando) > 14 * 3600e3) mancante = true;
       }
-      const pausa = pausaMin && lavoro > pausaDopo ? pausaMin / 60 : 0;
+      // la pausa si toglie solo se un tratto di lavoro senza uscite supera la soglia: nei turni
+      // spezzati (5-9 e 16-20) la pausa c'è già stata fra i due pezzi (20/12/2026)
+      const pausa = pausaMin && tratto > pausaDopo ? Math.min(pausaMin / 60, lavoro) : 0;
       lavoro = Math.max(0, lavoro - pausa);
       const aa = ass[g] || [];
       const intera = aa.find(a => a.tipo !== 'permesso');
@@ -153,10 +162,13 @@ const Conti = (() => {
     return Math.round(Number(persona.ore_giorno || 9) * 60);
   }
   // L'istante di un'ora italiana: istante('2026-11-03', '09:00') → Date
+  // Il fuso si calcola due volte, sull'istante già corretto: così è giusto anche nelle notti del cambio d'ora (20/12/2026)
   function istante(g, hm) {
-    const prova = new Date(`${g}T${hm}:00Z`);
-    const r = roma(prova.toISOString());
-    return new Date(prova - (new Date(`${r.giorno}T${r.ora}:00Z`) - prova));
+    const base = Date.parse(`${g}T${String(hm).slice(0, 5)}:00Z`);
+    const scarto = t => { const r = roma(new Date(t).toISOString()); return Date.parse(`${r.giorno}T${r.ora}:00Z`) - t; };
+    let t = base - scarto(base);
+    t = base - scarto(t);
+    return new Date(t);
   }
   /* Il pezzo di turno di un'entrata (dal 3/11/2026): nei turni spezzati
      (mungitura 5-9 e 16-20) conta quello che comincia più vicino all'entrata,
@@ -166,7 +178,7 @@ const Conti = (() => {
     const lista = turniDelGiorno(turni || [], persona.id, g).filter(u => u.inizio && u.fine).map(u => {
       const inizio = istante(g, String(u.inizio).slice(0, 5));
       let fine = istante(g, String(u.fine).slice(0, 5));
-      if (fine <= inizio) fine = new Date(fine.getTime() + 864e5);        // turno di notte
+      if (fine <= inizio) fine = istante(piuGiorni(g, 1), String(u.fine).slice(0, 5));   // turno di notte, anche col cambio d'ora
       return { inizio, fine, durata: Math.round((fine - inizio) / 60000) };
     });
     // solo i pezzi non ancora finiti all'entrata (controllo 19/11/2026, 87): se non ce n'è, vale l'orario della persona
@@ -192,5 +204,5 @@ const Conti = (() => {
   const durataTesto = m => { m = Math.max(0, Math.round(m)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
 
   return { roma, oggi, giorniDelMese, giornoSettimana, piuGiorni, lunediDi, coppie, foglio, dentro,
-    turniDelGiorno, hhmm, ore, valide, durataTurno, pezzo, oltre, durataTesto, TOLLERANZA };
+    turniDelGiorno, hhmm, ore, valide, durataTurno, pezzo, oltre, durataTesto, istante, TOLLERANZA };
 })();

@@ -25,6 +25,9 @@ self.addEventListener('install', ev => {
       for (const m of css.matchAll(/url\('?([^')]+)'?\)/g)) file.add(base + m[1]);
     }
     await Promise.all([...file].map(f => cache.add(f).catch(() => null)));
+    // via le copie dei file con un ?v= vecchio (20/12/2026): prima restavano sul telefono per sempre
+    const giuste = new Set([...file].map(f => new URL(f, self.registration.scope).href));
+    for (const r of await cache.keys()) if (/[?&]v=/.test(r.url) && !giuste.has(r.url)) await cache.delete(r);
     await self.skipWaiting();
   })());
 });
@@ -46,13 +49,21 @@ self.addEventListener('fetch', ev => {
 
   if (req.mode === 'navigate') {
     const pagina = './';
+    // con segnale debole la rete può non rispondere per molto: dopo 4 secondi si apre la
+    // copia sul telefono, e la pagina nuova (se arriva) resta per la prossima volta (20/12/2026)
     ev.respondWith((async () => {
+      const rete = fetch(req).then(async r => {
+        if (r.ok && /^\/(index\.html)?$/.test(url.pathname)) await (await caches.open(CACHE)).put(pagina, r.clone());
+        return r;
+      });
+      ev.waitUntil(rete.catch(() => null));
+      const copia = async () => (await caches.match(req)) || (await caches.match(pagina));
       try {
-        const r = await fetch(req);
-        if (r.ok && /^\/(index\.html)?$/.test(url.pathname)) (await caches.open(CACHE)).put(pagina, r.clone());
+        const r = await Promise.race([rete, new Promise((_, ko) => setTimeout(() => ko(new Error('lenta')), 4000))]);
         return r;
       } catch (e) {
-        return (await caches.match(req)) || (await caches.match(pagina));
+        const c = await copia();
+        return c || rete;
       }
     })());
     return;

@@ -103,6 +103,12 @@ const PF = (() => {
       return data;
     });
   }
+  /* Con segnale debole una chiamata può restare appesa per minuti: dopo «ms» si
+     considera senza rete (20/12/2026). La timbratura allora va nella coda; se in
+     realtà era arrivata, la chiave evita il doppione. */
+  function rpcTempo(nome, args, ms) {
+    return Promise.race([rpc(nome, args), new Promise((_, ko) => setTimeout(() => ko(new Error('tempo scaduto')), ms))]);
+  }
   const motivo = e => e && e.delDatabase ? e.message
     : navigator.onLine === false ? L('Sei senza rete: riprova quando torna il segnale.') : L('Qualcosa non è andato: riprova tra poco.');
 
@@ -437,10 +443,33 @@ const PF = (() => {
   function esci() {
     togliNotifiche().finally(() => {
       if (DEMO) { location.href = location.pathname; return; }
-      scrivi(K_ATTESA, null);
+      scrivi(K_ATTESA, null); scrivi(K_COPIA, null);
       collegamento().auth.signOut().then(() => { A = null; location.hash = ''; mostraAccesso(); });
     });
   }
+
+  /* --------------------------------------------------- la copia sul telefono
+     Dal 20/12/2026 l'ultima area caricata resta sul telefono: se l'app si apre in
+     stalla senza segnale (su iPhone l'app in sottofondo viene chiusa spesso), si
+     disegna da quella e si può timbrare (la timbratura va nella coda). */
+  const K_COPIA = 'pf-copia';
+  function salvaCopia() {
+    if (DEMO || !A) return;
+    try { localStorage.setItem(K_COPIA, JSON.stringify({ quando: Date.now(), A })); } catch (e) {}
+  }
+  function copia() {
+    const c = leggi(K_COPIA, null);
+    return c && c.A && Date.now() - c.quando < 7 * 864e5 ? c.A : null;
+  }
+  // le timbrature mie ancora in coda si vedono subito (il pulsante non torna a «Entrata»)
+  function uniscoCoda() {
+    if (!A || !A.io) return;
+    for (const c of leggi(K_CODA, [])) {
+      if (c.tipo !== 'io' || !miaInCoda(c) || A.timbrature.some(t => t.id === c.args.p_chiave)) continue;
+      A.timbrature.push({ id: c.args.p_chiave, persona: A.io.id, verso: c.args.p_verso, quando: c.args.p_ora_telefono, modo: 'telefono', valida: true, inCoda: true });
+    }
+  }
+  let caricataIl = 0;
 
   /* -------------------------------------------------------------- caricare */
   function carica(dopo) {
@@ -452,6 +481,9 @@ const PF = (() => {
       }
       A = r;
       A.mie = mie || { aziende: [], inviti: [], scelta: true };
+      caricataIl = Date.now();
+      salvaCopia();
+      uniscoCoda();
       // il titolare vede l'app in italiano; il dipendente nella sua lingua
       if (linguaScelta && A.io.ruolo !== 'titolare' && LINGUA !== A.io.lingua) {
         A.io.lingua = LINGUA; rpc('pf_salva_lingua', { p_lingua: LINGUA }).catch(() => {});
@@ -467,6 +499,8 @@ const PF = (() => {
     }).catch(e => {
       // senza rete: se l'area c'era già, si continua con quella
       if (A) { toast(L('Senza rete: vedi i dati di prima.')); disegna(); return; }
+      const c = copia();
+      if (c && !e.delDatabase) { A = c; uniscoCoda(); impostaLingua(A.io.ruolo === 'titolare' ? 'it' : (A.io.lingua || 'it')); toast(L('Senza rete: vedi i dati di prima.')); disegna(); return; }
       app().innerHTML = `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
         <h1>Non riesco a caricare</h1><p class="sotto">${esc(motivo(e))}</p>
         <button class="btn pieno" id="riprova">Riprova</button></div>`;
@@ -614,9 +648,7 @@ const PF = (() => {
     const mancanti = Conti.valide(A.timbrature).filter(t => t.verso === 'entrata' && (Date.now() - new Date(t.quando)) > 14 * 3600e3
       && (Date.now() - new Date(t.quando)) < 4 * 86400e3
       && !Conti.valide(A.timbrature).some(u => u.persona === t.persona && u.quando > t.quando));
-    const senzaArea = A.azienda.verifica === 'posizione' && !A.azienda.area;
     return `<p class="sotto">${dataLunga(oggi)}</p>
-      ${senzaArea ? '<div class="avviso">Segna l’area dell’azienda: Impostazioni → Regole → «Segna qui la posizione dell’azienda», stando in azienda. Senza, le timbrature dal telefono non dicono se si è dentro.</div>' : ''}
       ${mancanti.map(t => `<div class="avviso rosso">${esc(nome(persona(t.persona)))} è entrato ${dataIt(Conti.roma(t.quando).giorno)} alle ${ora(t.quando)}
         e non ha timbrato l'uscita. <button class="link" data-az="correggi" data-id="${t.id}">Sistema</button></div>`).join('')}
       <div class="scheda">${persone.map(p => `<div class="persona">
@@ -636,12 +668,20 @@ const PF = (() => {
     const o = Conti.oltre(A.timbrature, p, A.turni, t);
     return o && o.minuti >= Conti.TOLLERANZA ? ` · <b style="color:var(--arancio)">+${Conti.durataTesto(o.minuti)}</b>` : '';
   }
+  /* Dal 20/12/2026: se la timbratura è arrivata al server molto dopo l'ora segnata
+     (fatta senza rete, o con l'orologio del telefono spostato) il titolare lo vede. */
+  function ritardo(t) {
+    if (!t.ricevuta || t.modo !== 'telefono') return '';
+    if ((new Date(t.ricevuta) - new Date(t.quando)) / 60000 <= 5) return '';
+    const g = Conti.roma(t.ricevuta).giorno;
+    return ` · <b style="color:var(--arancio)">arrivata ${g === Conti.roma(t.quando).giorno ? '' : 'il ' + dataIt(g) + ' '}alle ${ora(t.ricevuta)}: ora del telefono</b>`;
+  }
   function rigaTimbratura(t) {
     const p = persona(t.persona);
     const vecchia = t.valida === false;
     return `<button class="riga" style="width:100%;text-align:left${vecchia ? ';opacity:.5;text-decoration:line-through' : ''}" ${vecchia ? 'disabled' : `data-az="correggi" data-id="${t.id}"`}>
       <span><b>${ora(t.quando)}</b> ${t.verso} · ${esc(p ? p.nome : '')}${t.motivo ? `<br><span class="sotto">${esc(t.motivo)}</span>` : ''}</span>
-      <span class="dx">${MODI[t.modo] || ''}${AREE[t.area] || ''}${oltreRiga(t, p)}</span></button>`;
+      <span class="dx">${MODI[t.modo] || ''}${AREE[t.area] || ''}${ritardo(t)}${oltreRiga(t, p)}</span></button>`;
   }
 
   /* --------------------------------------------------------------- timbra */
@@ -666,6 +706,9 @@ const PF = (() => {
         : ''}</p>
       <div id="avvisi-box"></div>
       ${coda.length ? `<div class="avviso">${L('Timbrature salvate sul telefono: {n}. Partono da sole quando torna la rete.', { n: coda.length })}</div>` : ''}
+      ${rifiutateMie().map(c => `<div class="avviso rosso">${L('Questa timbratura non è stata registrata: {verso} del {giorno} alle {ora}.', { verso: L(c.args.p_verso || ''), giorno: dataIt(Conti.roma(c.args.p_ora_telefono).giorno), ora: bdi(ora(c.args.p_ora_telefono)) })}
+        <br><span class="sotto">${esc(c.motivo || '')}</span><br>${L('Dillo al titolare: la segna lui.')}
+        <button class="link" data-az="rifiutata-vista" data-chiave="${esc(c.args.p_chiave)}">${L('Ho capito')}</button></div>`).join('')}
       <div class="scheda"><h2 class="sezione" style="margin:0 0 2px">${L('Il tuo turno di oggi')}</h2>
         ${turni.length ? turni.map(t => `<div class="riga"><span>${esc(t.mansione)}${t.nota ? ` <small class="sotto">${esc(t.nota)}</small>` : ''}</span><span class="dx">${bdi(`${t.inizio}–${t.fine}`)}</span></div>`).join('')
           : `<p class="lista-vuota">${L('Oggi non hai turni.')}</p>`}</div>
@@ -673,8 +716,18 @@ const PF = (() => {
         ${(A.lavori || []).filter(l => l.giorno === oggi).map(l => `<p class="lavoro">${esc(l.testo)}</p>`).join('')}</div>` : ''}
       <div class="scheda"><div class="riga"><span>${L('Ultima timbratura')}</span><span class="dx">${u
         ? `${Conti.roma(u.quando).giorno === oggi ? L('oggi') : dataIt(Conti.roma(u.quando).giorno)}, ${L(u.verso)} ${bdi(ora(u.quando))}` : '—'}</span></div>
-        <div class="riga"><span>${L('Le tue ore del mese')}</span><span class="dx">${Conti.hhmm(f.totale.lavoro)}</span></div></div>
+        <div class="riga"><span>${L('Le tue ore del mese')}</span><span class="dx">${Conti.hhmm(f.totale.lavoro)}</span></div>
+        ${miaListaGiorni(f)}</div>
       <p class="sotto">${L('Se hai sbagliato una timbratura, dillo al titolare: la corregge lui.')}</p>`;
+  }
+  /* I giorni del mese del dipendente (20/12/2026): le sue entrate e uscite giorno per
+     giorno, così controlla da solo e chiede subito una correzione se qualcosa non va. */
+  function miaListaGiorni(f) {
+    const giorni = f.giorni.filter(g => g.coppie.length).reverse();
+    if (!giorni.length) return '';
+    return `<details class="miei-giorni"><summary class="sotto">${L('Vedi i tuoi giorni del mese')}</summary>
+      ${giorni.map(g => `<div class="riga"><span>${nomeGiorno(g.giorno).slice(0, 3)} ${dataIt(g.giorno)}</span>
+        <span class="dx">${bdi(g.coppie.map(c => `${c.entrata || '?'}–${c.uscita || '?'}`).join(' '))}${g.mancante ? ` <b style="color:var(--rosso)">${L('manca l’uscita')}</b>` : g.coppie.some(c => !c.uscita) ? '' : ` · ${bdi(Conti.hhmm(g.lavoro))}`}</span></div>`).join('')}</details>`;
   }
   /* Il contatore dopo l'entrata (dal 31/10/2026): da quanto si lavora, quando
      finisce il turno e, dopo, di quanto lo si è passato. */
@@ -725,19 +778,31 @@ const PF = (() => {
      un'altra azienda, la timbratura aspetta e non finisce nell'azienda sbagliata. */
   const miaInCoda = c => !c.persona || !!(A && A.io && c.persona === A.io.id);
   function metti(c) { const q = leggi(K_CODA, []); q.push({ ...c, persona: A && A.io ? A.io.id : null, messa: new Date().toISOString() }); scrivi(K_CODA, q); }
+  /* Dal 20/12/2026: alla fine si rilegge la coda e si tolgono solo le voci partite
+     o rifiutate (una timbratura fatta mentre la coda si svuotava non si perde più);
+     quelle che il database rifiuta non spariscono: vanno in «pf-rifiutate» e il
+     dipendente le vede in Timbra, con il motivo. Ogni chiamata ha un tempo massimo. */
+  const K_RIFIUTATE = 'pf-rifiutate';
   let svuoto = false;
   function svuotaCoda() {
     const q = leggi(K_CODA, []);
     if (!A || !q.length || svuoto || navigator.onLine === false) return Promise.resolve();
     svuoto = true;
-    const resto = [];
+    const via = new Set(), rifiutate = [];
     let partite = 0;
-    return q.reduce((p, c) => p.then(() => !miaInCoda(c) ? resto.push(c) : rpc('pf_timbra_io', c.args).then(() => { partite++; })
-      .catch(e => { if (!e.delDatabase) resto.push(c); })), Promise.resolve())
-      .then(() => { scrivi(K_CODA, (resto.length ? resto : null)); svuoto = false; if (partite && A) aggiorna(`Partite le timbrature salvate (${partite}).`); });
+    return q.reduce((p, c) => p.then(() => !miaInCoda(c) ? null : rpcTempo('pf_timbra_io', c.args, 15000)
+      .then(() => { partite++; via.add(c.args.p_chiave); })
+      .catch(e => { if (e.delDatabase) { via.add(c.args.p_chiave); rifiutate.push({ ...c, motivo: e.message }); } })), Promise.resolve())
+      .finally(() => {
+        scrivi(K_CODA, leggi(K_CODA, []).filter(c => !via.has(c.args.p_chiave)));
+        if (rifiutate.length) scrivi(K_RIFIUTATE, [...leggi(K_RIFIUTATE, []), ...rifiutate]);
+        svuoto = false;
+        if ((partite || rifiutate.length) && A) aggiorna(partite ? L('Partite le timbrature salvate ({n}).', { n: partite }) : null);
+      });
   }
+  const rifiutateMie = () => leggi(K_RIFIUTATE, []).filter(miaInCoda);
   const codaMia = () => leggi(K_CODA, []).filter(miaInCoda).length;
-  window.addEventListener('online', () => svuotaCoda());
+  window.addEventListener('online', () => { svuotaCoda(); setTimeout(() => rinfresca(true), 3000); });
   setInterval(() => svuotaCoda(), 60000);
 
   /* ---------------------------------------------------------------- turni */
@@ -1029,7 +1094,8 @@ const PF = (() => {
     const righe = ff.map(f => {
       const paga = pp[f.persona.id] != null ? Number(pp[f.persona.id]) : null;
       const dal = f.persona.dal || '';
-      const senza = f.giorni.filter(g => g.giorno < oggi && g.giorno >= dal && !g.coppie.length && !g.causale).length;
+      const al = f.persona.al || '9999';   // dopo la fine del contratto non si contano (20/12/2026)
+      const senza = f.giorni.filter(g => g.giorno < oggi && g.giorno >= dal && g.giorno <= al && !g.coppie.length && !g.causale).length;
       return { f, paga, netto: paga == null ? null : Math.round(f.totale.lavoro * paga * 100) / 100,
         dichiarati: f.totale.riposo, senza, ferie: f.totale.ferie, malattia: f.totale.malattia };
     });
@@ -1417,7 +1483,8 @@ const PF = (() => {
     (v === 'posizione' ? posizioneOra() : Promise.resolve(null)).then(pos => {
       const args = { p_verso: verso, p_ora_telefono: quando, p_chiave: chiave, p_codice: null,
         p_lat: pos ? pos.lat : null, p_lon: pos ? pos.lon : null, p_precisione: pos ? pos.precisione : null };
-      rpc('pf_timbra_io', args).then(r => {
+      // con la rete vale l'ora del server; quella del telefono solo per la coda senza rete (20/12/2026)
+      rpcTempo('pf_timbra_io', { ...args, p_ora_telefono: null }, 12000).then(r => {
         // dal 7/11/2026 niente dentro / fuori: la posizione va nel registro di 30 giorni (55)
         const nota = r.area === 'nd' ? ' ' + L('Segnata senza posizione: dai il permesso della posizione all’app.') : '';
         esito(true, r.verso === 'entrata' ? L('Entrata') : L('Uscita'), L(r.gia ? 'Era già segnata alle {ora}.' : 'Alle {ora}.', { ora: ora(r.quando) }) + nota);
@@ -1425,7 +1492,8 @@ const PF = (() => {
       }).catch(e => {
         if (e.delDatabase) { esito(false, L('Non segnata'), e.message); disegna(); return; }
         metti({ tipo: 'io', args });
-        A.timbrature.push({ id: chiave, persona: A.io.id, verso, quando, modo: 'telefono', valida: true });
+        A.timbrature.push({ id: chiave, persona: A.io.id, verso, quando, modo: 'telefono', valida: true, inCoda: true });
+        salvaCopia();
         esito(true, L('Salvata sul telefono'), L('Sei senza rete: la timbratura delle {ora} parte appena torna il segnale.', { ora: ora(quando) }));
         disegna();
       });
@@ -1612,17 +1680,19 @@ const PF = (() => {
   function timbraPer(pid) {
     const p = persona(pid);
     const verso = Conti.dentro(A.timbrature, pid) ? 'uscita' : 'entrata';
+    // un tocco per sbaglio scorrendo la lista non segna più niente (20/12/2026)
+    if (!confirm(`Segno l’${verso} di ${nome(p)} adesso, alle ${Conti.roma(new Date().toISOString()).ora}?`)) return;
     rpc('pf_timbra_per', { p_persona: pid, p_verso: verso, p_quando: null, p_motivo: null })
       .then(() => aggiorna(`${p.nome}: ${verso} alle ${Conti.roma(new Date().toISOString()).ora}.`))
       .catch(e => toast(motivo(e)));
   }
-  function foglioTimbraPerOra(pid) {
+  function foglioTimbraPerOra(pid, giorno) {
     const adesso = Conti.roma(new Date().toISOString());
     foglio('Timbra a un’altra ora', `
       <div class="campo"><label for="x-persona">Chi</label><select id="x-persona">${A.persone.filter(p => p.attivo !== false).map(p =>
         `<option value="${p.id}"${p.id === pid ? ' selected' : ''}>${esc(nome(p))}</option>`).join('')}</select></div>
       <div class="campo"><label for="x-verso">Entrata o uscita</label><select id="x-verso"><option value="entrata">Entrata</option><option value="uscita">Uscita</option></select></div>
-      <div class="due"><div class="campo"><label for="x-giorno">Giorno</label><input id="x-giorno" type="date" value="${adesso.giorno}" max="${adesso.giorno}"></div>
+      <div class="due"><div class="campo"><label for="x-giorno">Giorno</label><input id="x-giorno" type="date" value="${giorno || adesso.giorno}" max="${adesso.giorno}"></div>
         <div class="campo"><label for="x-ora">Ora</label><input id="x-ora" type="time" value="${adesso.ora}"></div></div>
       <div class="campo"><label for="x-motivo">Motivo</label><input id="x-motivo" placeholder="Per esempio: aveva il telefono scarico" maxlength="200"></div>
       <p class="errore" id="x-err"></p><button class="btn pieno" id="x-salva">Salva</button>`, f => {
@@ -1637,11 +1707,7 @@ const PF = (() => {
   // giorno e ora italiani → istante ISO
   function istante(g, hm) {
     if (!g || !hm) return null;
-    const prova = new Date(`${g}T${hm}:00Z`);
-    const r = Conti.roma(prova.toISOString());
-    const diff = (Number(r.ora.slice(0, 2)) - Number(hm.slice(0, 2))) * 60 + (Number(r.ora.slice(3)) - Number(hm.slice(3)))
-      + (r.giorno > g ? 1440 : r.giorno < g ? -1440 : 0);
-    return new Date(prova.getTime() - diff * 60e3).toISOString();
+    return Conti.istante(g, hm).toISOString();   // giusto anche nelle notti del cambio d'ora (20/12/2026)
   }
   function foglioCorreggi(t) {
     const p = persona(t.persona); const r = Conti.roma(t.quando);
@@ -1665,7 +1731,8 @@ const PF = (() => {
         p_annulla: false, p_motivo: m() }, 'Corretta.', f));
       f.querySelector('#c-annulla').addEventListener('click', () => salvaE('pf_correggi', { p_id: t.id, p_quando: null, p_verso: null, p_annulla: true, p_motivo: m() }, 'Annullata.', f));
       const u = f.querySelector('#c-uscita');
-      if (u) u.addEventListener('click', () => { chiudiFoglio(); foglioTimbraPerOra(t.persona); const s = document.getElementById('x-verso'); if (s) s.value = 'uscita'; });
+      // l'uscita mancante si propone il giorno dell'entrata, non oggi (20/12/2026)
+      if (u) u.addEventListener('click', () => { chiudiFoglio(); foglioTimbraPerOra(t.persona, r.giorno); const s = document.getElementById('x-verso'); if (s) s.value = 'uscita'; });
       const vedi = f.querySelector('#c-pos');
       if (vedi) vedi.addEventListener('click', () => {
         const out = f.querySelector('#c-pos-esito'), perche = f.querySelector('#c-pmotivo').value.trim();
@@ -1726,6 +1793,7 @@ const PF = (() => {
         .catch(e => { b.disabled = false; b.textContent = 'Accetto e comincio'; document.getElementById('nomina-err').textContent = motivo(e); });
     },
     'timbra-per': b => timbraPer(b.dataset.id),
+    'rifiutata-vista': b => { scrivi(K_RIFIUTATE, leggi(K_RIFIUTATE, []).filter(c => c.args.p_chiave !== b.dataset.chiave)); disegna(); },
     'timbra-per-ora': () => foglioTimbraPerOra(),
     correggi: b => foglioCorreggi(A.timbrature.find(t => t.id === b.dataset.id)),
     sett: b => { settimana = Conti.piuGiorni(settimana, Number(b.dataset.n)); giornoVisto = Conti.piuGiorni(giornoVisto, Number(b.dataset.n)); disegna(); },
@@ -1795,6 +1863,24 @@ const PF = (() => {
     mostraAccesso('', 'Il collegamento del telefono senza e-mail non si usa più: chiedi al titolare di mandarti l’accesso alla tua e-mail, poi entra qui.');
   }
 
+  /* Dal 20/12/2026: l'app rimasta in sottofondo, tornando in primo piano, ricarica i
+     dati (chi è dentro, turni, oggi) se sono passati più di 60 secondi e non c'è un
+     foglio aperto; e chiede al service worker se c'è una versione nuova. Sulle
+     schermate Home e Oggi i dati si rinfrescano anche ogni 5 minuti. */
+  function rinfresca(forza) {
+    if (!A || document.hidden || navigator.onLine === false || document.querySelector('.velo')) return;
+    if (!forza && Date.now() - caricataIl < 60000) return;
+    if (!document.getElementById('corpo')) return;      // accesso, inviti, nomina: non si tocca
+    const y = window.scrollY;
+    carica(() => { disegna(); window.scrollTo(0, y); });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    rinfresca();
+    if (!DEMO && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
+  });
+  setInterval(() => { if (A && ['home', 'oggi'].includes(vistaDaHash())) rinfresca(true); }, 5 * 60000);
+
   /* ------------------------------------------------------------ partenza */
   window.addEventListener('hashchange', () => {
     const h = location.hash;
@@ -1812,6 +1898,11 @@ const PF = (() => {
     if (DEMO) return carica(() => disegna());
     collegamento().auth.getSession().catch(() => ({ data: {} })).then(({ data }) => {
       try { localStorage.removeItem('pf-telefono'); } catch (e) {}   // il vecchio collegamento senza e-mail (fino al 30/10/2026)
+      if (!data.session && navigator.onLine === false && copia()) {
+        // senza segnale il gettone non si rinnova: si apre dalla copia, le timbrature vanno in coda
+        A = copia(); uniscoCoda(); impostaLingua(A.io.ruolo === 'titolare' ? 'it' : (A.io.lingua || 'it'));
+        toast(L('Senza rete: vedi i dati di prima.')); return disegna();
+      }
       if (!data.session) {
         const h = new URLSearchParams(location.hash.replace(/^#/, ''));
         if (h.get('access_token') && h.get('refresh_token')) {
