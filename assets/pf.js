@@ -333,12 +333,16 @@ const PF = (() => {
       const pw = n.value;
       if (pw.length < 8) return rifai(L('La password deve avere almeno 8 caratteri.'));
       const b = ev.currentTarget.querySelector('.btn'); b.disabled = true; b.textContent = L('Salvo…');
-      collegamento().auth.updateUser({ password: pw, data: { password_scelta: true } }).then(({ error }) => {
+      // 20/12/2026: se l'accesso del momento è scaduto (si è rimasti a lungo su questa schermata)
+      // si rinnova una volta e si riprova, prima di rimandare all'inizio
+      const salva = () => collegamento().auth.updateUser({ password: pw, data: { password_scelta: true } });
+      const scaduto = e => e && (e.code === 'reauthentication_needed' || e.status === 401 || /session|jwt/i.test(e.message || ''));
+      salva().then(r => scaduto(r.error) ? collegamento().auth.refreshSession().then(s => s.error ? r : salva()) : r).then(({ error }) => {
         if (!error || error.code === 'same_password') { toast(L('Password salvata.')); return dopo(); }
         if (error.code === 'weak_password' || /weak|pwned|leak/i.test(error.message))
           return rifai(L('Questa password è troppo facile, o è già finita in furti di dati su altri siti: scegline un’altra.'));
-        if (error.code === 'reauthentication_needed' || error.status === 401)
-          return mostraAccesso(L('Il collegamento è scaduto: tocca «Password dimenticata?» e ricevi un codice nuovo.'));
+        if (scaduto(error))
+          return mostraAccesso(L('Il codice è scaduto: scrivi la tua e-mail e tocca «Avanti», ti mandiamo un codice nuovo.'));
         rifai(noRete());
       }).catch(() => rifai(noRete()));
     });
