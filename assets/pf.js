@@ -1251,32 +1251,59 @@ const PF = (() => {
   }
   // Pro Farmer senza un'azienda scelta: l'elenco delle aziende con «Entra»
   // il codice dell'app di autenticazione per l'amministratore di Easy (102): senza, niente dati delle aziende
-  function schermoDuePassaggi() {
+  async function schermoDuePassaggi() {
     fermaOrologio();
     app().className = '';
     app().innerHTML = `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
-      <h1>Verifica in due passaggi</h1><p class="sotto">Questo account vede tutte le aziende di Easy: scrivi il codice di 6 cifre dell’app di autenticazione sul tuo telefono.</p>
-      <form id="f-mfa"><input id="mfa-codice" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required>
-      <p class="errore" id="mfa-err"></p><button class="btn pieno" type="submit">Conferma</button></form>
+      <h1>Verifica in due passaggi</h1><p class="sotto">Un momento…</p></div>`;
+    const au = collegamento().auth;
+    let fattore = null, collega = null;
+    try {
+      const { data: fat, error } = await au.mfa.listFactors(); if (error) throw error;
+      fattore = (fat && fat.totp || []).find(x => x.status === 'verified') || null;
+      if (!fattore) {
+        // nessun telefono collegato: si tolgono i tentativi lasciati a metà e se ne crea uno nuovo col QR
+        for (const x of (fat && fat.all || []).filter(x => x.status !== 'verified')) await au.mfa.unenroll({ factorId: x.id });
+        const { data, error: e2 } = await au.mfa.enroll({ factorType: 'totp', issuer: 'Easy Pro Farmer', friendlyName: 'Easy ' + new Date().toISOString().slice(0, 16) });
+        if (e2) throw e2;
+        collega = data;
+      }
+    } catch (e) {
+      app().innerHTML = `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
+        <h1>Verifica in due passaggi</h1><p class="errore">${esc(motivo(e))}</p>
+        <button class="btn pieno" id="mfa-riprova">Riprova</button><button class="btn sec" data-az="esci">Esci</button></div>`;
+      document.getElementById('mfa-riprova').addEventListener('click', schermoDuePassaggi);
+      return;
+    }
+    const segreto = collega ? String(collega.totp.secret || '').replace(/(.{4})/g, '$1 ').trim() : '';
+    app().innerHTML = `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
+      <h1>${collega ? 'Collega il telefono' : 'Verifica in due passaggi'}</h1>
+      ${collega ? `<p class="sotto">Questo account vede tutte le aziende di Easy, quindi oltre alla password serve il telefono.</p>
+        <ol class="passi"><li>Apri Google Authenticator (o Microsoft Authenticator) sul telefono e tocca «+».</li>
+        <li>Scegli «Scansiona un codice QR» e inquadra il quadrato qui sotto.</li>
+        <li>Scrivi qui le 6 cifre che compaiono sotto «Easy Pro Farmer».</li></ol>
+        <div class="mfa-qr"><img src="${esc(collega.totp.qr_code)}" alt="Codice QR da inquadrare con l’app di autenticazione" width="200" height="200"></div>
+        <details class="mfa-chiave"><summary>Non riesci a inquadrarlo? Scrivi la chiave a mano</summary><code>${esc(segreto)}</code></details>`
+      : `<p class="sotto">Scrivi le 6 cifre che l’app di autenticazione mostra adesso sotto «Easy Pro Farmer».</p>`}
+      <form id="f-mfa"><input id="mfa-codice" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" aria-label="Codice di 6 cifre" required>
+      <p class="errore" id="mfa-err"></p><button class="btn pieno" type="submit">${collega ? 'Collega e entra' : 'Conferma'}</button></form>
       <button class="btn sec" data-az="esci">Esci</button></div>`;
     const f = document.getElementById('f-mfa');
     f.addEventListener('submit', async ev => {
       ev.preventDefault();
       const err = document.getElementById('mfa-err'), b = f.querySelector('.btn'), codice = document.getElementById('mfa-codice').value.replace(/\D/g, '');
+      const testo = b.textContent;
       err.textContent = ''; b.disabled = true; b.textContent = 'Controllo…';
       try {
-        const au = collegamento().auth;
-        const { data: fat, error: e1 } = await au.mfa.listFactors(); if (e1) throw e1;
-        const totp = (fat && fat.totp || []).find(x => x.status === 'verified');
-        if (!totp) throw new Error('Su questo account non c’è un’app di autenticazione: chiedi a Claude di aggiungerla.');
-        const { error: e2 } = await au.mfa.challengeAndVerify({ factorId: totp.id, code: codice }); if (e2) throw e2;
+        const { error } = await au.mfa.challengeAndVerify({ factorId: (collega || fattore).id, code: codice }); if (error) throw error;
+        if (collega) toast('Telefono collegato.');
         carica();
       } catch (e) {
-        b.disabled = false; b.textContent = 'Conferma';
-        err.textContent = /invalid|code/i.test(e.message || '') ? 'Codice sbagliato o scaduto: riprova con quello nuovo.' : motivo(e);
+        b.disabled = false; b.textContent = testo;
+        err.textContent = /invalid|code|verif/i.test(e.message || '') ? 'Codice sbagliato o scaduto: scrivi quello che vedi adesso.' : motivo(e);
       }
     });
-    document.getElementById('mfa-codice').focus();
+    if (!collega) document.getElementById('mfa-codice').focus();
   }
   function schermoAmministratore() {
     fermaOrologio();

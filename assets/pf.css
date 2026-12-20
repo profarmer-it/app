@@ -410,3 +410,11 @@ html[data-tema="chiaro"]{color-scheme:light}
   [dir="rtl"] .menu .pallino{margin:0 auto 0 0}
   [dir="rtl"] .toast{left:calc(50% - 112px)}
 }
+/* collegare il telefono per la verifica in due passaggi (20/12/2026) */
+.mfa-qr{align-self:center;background:#fff;padding:12px;border-radius:16px;line-height:0}
+.mfa-qr img{width:200px;height:200px}
+.mfa-chiave{font-size:14px;color:var(--testo-2)}
+.mfa-chiave code{display:block;margin-top:8px;font-size:15px;letter-spacing:.06em;color:var(--testo);word-break:break-all}
+#mfa-codice{background:var(--fondo);border:1.5px solid var(--bordo);border-radius:12px;padding:12px;font-size:22px;letter-spacing:.3em;text-align:center;width:100%;min-height:52px;font-variant-numeric:tabular-nums}
+#mfa-codice:focus{border-color:var(--arancio);outline:0}
+#f-mfa{display:flex;flex-direction:column;gap:10px}
