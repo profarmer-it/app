@@ -336,13 +336,17 @@ const PF = (() => {
       // 20/12/2026: se l'accesso del momento è scaduto (si è rimasti a lungo su questa schermata)
       // si rinnova una volta e si riprova, prima di rimandare all'inizio
       const salva = () => collegamento().auth.updateUser({ password: pw, data: { password_scelta: true } });
-      const scaduto = e => e && (e.code === 'reauthentication_needed' || e.status === 401 || /session|jwt/i.test(e.message || ''));
+      const scaduto = e => e && e.code !== 'insufficient_aal' && !/aal/i.test(e.message || '') && (e.code === 'reauthentication_needed' || e.status === 401 || /session|jwt/i.test(e.message || ''));
       salva().then(r => scaduto(r.error) ? collegamento().auth.refreshSession().then(s => s.error ? r : salva()) : r).then(({ error }) => {
         if (!error || error.code === 'same_password') { toast(L('Password salvata.')); return dopo(); }
         if (error.code === 'weak_password' || /weak|pwned|leak/i.test(error.message))
           return rifai(L('Questa password è troppo facile, o è già finita in furti di dati su altri siti: scegline un’altra.'));
-        if (error.code === 'insufficient_aal' || /aal/i.test(error.message || ''))   // account con la verifica in due passaggi
-          return mostraAccesso(L('Questo account ha già una password: scrivi l’e-mail, tocca «Avanti» ed entra con quella.'));
+        // account con la verifica in due passaggi (info@, dalla Classe): la password non si cambia da qui,
+        // ma col codice si è già entrati: si va avanti tenendo quella di prima (20/12/2026)
+        if (error.code === 'insufficient_aal' || /aal/i.test(error.message || '')) {
+          toast(L('La password resta quella di prima.'));
+          return dopo();
+        }
         if (scaduto(error))
           return mostraAccesso(L('Il codice è scaduto: scrivi la tua e-mail e tocca «Avanti», ti mandiamo un codice nuovo.'));
         rifai(noRete());
@@ -696,7 +700,7 @@ const PF = (() => {
     const vecchia = t.valida === false;
     return `<button class="riga" style="width:100%;text-align:left${vecchia ? ';opacity:.5;text-decoration:line-through' : ''}" ${vecchia ? 'disabled' : `data-az="correggi" data-id="${t.id}"`}>
       <span><b>${ora(t.quando)}</b> ${t.verso} · ${esc(p ? p.nome : '')}${t.motivo ? `<br><span class="sotto">${esc(t.motivo)}</span>` : ''}</span>
-      <span class="dx">${MODI[t.modo] || ''}${AREE[t.area] || ''}${ritardo(t)}${oltreRiga(t, p)}</span></button>`;
+      <span class="dx">${t.pro_farmer ? 'da Pro Farmer' : (MODI[t.modo] || '')}${AREE[t.area] || ''}${ritardo(t)}${oltreRiga(t, p)}</span></button>`;
   }
 
   /* --------------------------------------------------------------- timbra */
@@ -1755,7 +1759,7 @@ const PF = (() => {
   function foglioCorreggi(t) {
     const p = persona(t.persona); const r = Conti.roma(t.quando);
     foglio(`Correggi · ${p ? p.nome : ''}`, `<p class="sotto">${t.verso === 'entrata' ? 'Entrata' : 'Uscita'} del ${dataIt(r.giorno)} alle ${r.ora}
-      (${MODI[t.modo] || ''}). La riga di adesso resta nello storico.</p>
+      (${t.pro_farmer ? 'scritta da Pro Farmer' : (MODI[t.modo] || '')}). La riga di adesso resta nello storico.</p>
       <div class="campo"><label for="c-verso">Entrata o uscita</label><select id="c-verso"><option value="entrata"${t.verso === 'entrata' ? ' selected' : ''}>Entrata</option>
         <option value="uscita"${t.verso === 'uscita' ? ' selected' : ''}>Uscita</option></select></div>
       <div class="due"><div class="campo"><label for="c-giorno">Giorno</label><input id="c-giorno" type="date" value="${r.giorno}"></div>
