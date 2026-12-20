@@ -99,7 +99,9 @@ const PF = (() => {
   function rpc(nome, args) {
     if (DEMO) return PFDemo.rpc(nome, args);
     return collegamento().rpc(nome, args).then(({ data, error }) => {
-      if (error) throw Object.assign(new Error(error.message), { delDatabase: error.code === 'P0001' });
+      // accesso scaduto o chiuso da un altro dispositivo: non è «senza rete» (20/12/2026)
+      if (error) throw Object.assign(new Error(error.message), { delDatabase: error.code === 'P0001',
+        accesso: error.code === '42501' || error.code === 'PGRST301' || error.code === 'PGRST303' });
       return data;
     });
   }
@@ -370,7 +372,8 @@ const PF = (() => {
       const q = r.richiesta;
       // un'azienda ha invitato questa e-mail: si entra solo accettando (92, 20/11/2026)
       if (!r.persona && (r.inviti || []).length) return schermoInviti(r.inviti);
-      if (r.persona) return schermo('Accesso sospeso', `<p class="sotto">${esc(msg || 'Presenze e turni non è attiva per la tua azienda in questo momento. Scrivi a info@profarmer.it.')}</p>`);
+      if (r.persona) return schermo(L('Accesso sospeso'), `<p class="sotto">${esc(msg || L('Easy non è attiva per la tua azienda in questo momento: chiedi al tuo titolare.'))}</p>
+        <button class="btn pieno" data-az="ricarica">${L('Riprova')}</button>`);
       if (q && q.stato === 'in_attesa') {
         // «Ho ricevuto l'e-mail: entra» premuto prima dell'abilitazione: lo si dice (3/11/2026)
         if (richiesta.vista === q.id) toast('La richiesta è ancora in attesa: quando Pro Farmer la abilita ti arriva un’e-mail.');
@@ -382,13 +385,13 @@ const PF = (() => {
       // dopo un rifiuto il modulo riparte con la ragione sociale di prima
       if (q && q.stato === 'rifiutata' && !formRichiesta.valori) formRichiesta.valori = { ragione: q.ragione };
       formRichiesta(q && q.stato === 'rifiutata' ? q : null, msg);
-    }).catch(e => schermo('Non riesco a caricare', `<p class="sotto">${esc(motivo(e))}</p><button class="btn pieno" data-az="ricarica">Riprova</button>`));
+    }).catch(e => schermo(L('Non riesco a caricare'), `<p class="sotto">${esc(motivo(e))}</p><button class="btn pieno" data-az="ricarica">${L('Riprova')}</button>`));
   }
   function schermo(titolo, corpo) {
     fermaOrologio();
     app().className = '';
     app().innerHTML = `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
-      <p class="sotto chi-sono">Sei entrato come <b>${esc(emailAccesso).replace('@', '@<wbr>')}</b><br><a href="#" data-az="esci">Esci e cambia account</a></p>
+      <p class="sotto chi-sono">${L('Sei entrato come')} <b>${esc(emailAccesso).replace('@', '@<wbr>')}</b><br><a href="#" data-az="esci">${L('Esci e cambia account')}</a></p>
       <h1>${esc(titolo)}</h1>${corpo}</div>`;
   }
   /* Gli inviti e la scelta dell'azienda (92, 20/11/2026). Una persona entra in
@@ -423,8 +426,8 @@ const PF = (() => {
     const campo = (id, et, extra = '') => `<div class="campo"><label for="r-${id}">${et}</label><input id="r-${id}" value="${esc(v[id] || '')}" ${extra}></div>`;
     schermo('Chiedi Easy per la tua azienda', `
       ${rifiutata ? `<div class="avviso">La richiesta per ${esc(rifiutata.ragione)} non è stata accettata: ${esc(rifiutata.motivo || '')}</div>` : ''}
-      <p class="sotto">Easy è gratuita per i clienti piùLact, senza limiti di dipendenti. Pro Farmer controlla e ti abilita.
-        <b>Sei un dipendente?</b> Non serve: chiedi al tuo titolare di mandarti l'accesso.</p>
+      <div class="avviso"><b>${esc(L('Sei un dipendente? Non devi chiedere niente: il tuo titolare ti manda l’accesso, poi entri con questa e-mail.'))}</b></div>
+      <p class="sotto">Per i titolari: Easy è gratuita per i clienti piùLact, senza limiti di dipendenti. Pro Farmer controlla e ti abilita.</p>
       <form id="f-rich" class="campo" novalidate style="gap:12px">
         <div class="due">${campo('nome', 'Il tuo nome', 'autocomplete="given-name"')}${campo('cognome', 'Cognome', 'autocomplete="family-name"')}</div>
         ${campo('ragione', 'Ragione sociale dell’azienda', 'autocomplete="organization"')}
@@ -454,8 +457,20 @@ const PF = (() => {
     togliNotifiche().finally(() => {
       if (DEMO) { location.href = location.pathname; return; }
       scrivi(K_ATTESA, null); scrivi(K_COPIA, null);
-      collegamento().auth.signOut().then(() => { A = null; location.hash = ''; mostraAccesso(); });
+      paghe = null; datiMese = null; esco = true;
+      // solo su questo telefono: gli altri dispositivi della persona restano dentro (20/12/2026)
+      collegamento().auth.signOut({ scope: 'local' }).catch(() => {}).then(() => { esco = false; A = null; location.hash = ''; mostraAccesso(); });
     });
+  }
+  let esco = false;
+  /* L'accesso chiuso da fuori (password cambiata, sessione tolta): si torna all'accesso
+     invece di restare in un «senza rete» che non finisce. La coda resta sul telefono. */
+  function accessoScaduto() {
+    if (DEMO || esco) return;
+    collegamento().auth.refreshSession().then(({ data }) => {
+      if (data && data.session) return carica();
+      A = null; mostraAccesso(L('Il tuo accesso è scaduto: entra di nuovo.'));
+    }).catch(() => { A = null; mostraAccesso(L('Il tuo accesso è scaduto: entra di nuovo.')); });
   }
 
   /* --------------------------------------------------- la copia sul telefono
@@ -484,7 +499,8 @@ const PF = (() => {
   /* -------------------------------------------------------------- caricare */
   function carica(dopo) {
     // le aziende di chi entra e gli inviti aperti (92, 20/11/2026); se non risponde si va avanti
-    return Promise.all([rpc('pf_area'), rpc('pf_mie_aziende').catch(() => null)]).then(([r, mie]) => {
+    // con segnale debole non si resta appesi: dopo 20 secondi vale come senza rete (20/12/2026)
+    return Promise.all([rpcTempo('pf_area', undefined, 20000), rpcTempo('pf_mie_aziende', undefined, 10000).catch(() => null)]).then(([r, mie]) => {
       if (!r || !r.ok) {
         if (DEMO) return mostraAccesso('Il tuo accesso a Easy non è attivo.');
         // Pro Farmer, amministratore di Easy, non ancora dentro un'azienda (100, 20/12/2026)
@@ -493,6 +509,8 @@ const PF = (() => {
         if (r && r.serve_mfa) return schermoDuePassaggi();
         return richiesta();
       }
+      // un'altra azienda (o un altro account): paghe e mese della precedente non valgono più (20/12/2026)
+      if (!A || !A.azienda || !r.azienda || A.azienda.id !== r.azienda.id || A.io.id !== r.io.id) { paghe = null; datiMese = null; }
       A = r;
       A.mie = mie || { aziende: [], inviti: [], scelta: true };
       caricataIl = Date.now();
@@ -512,13 +530,14 @@ const PF = (() => {
       if (A.mie.inviti.length && !invitiDopo()) return schermoInviti(A.mie.inviti, true);
       if (dopo) dopo(); else disegna();
     }).catch(e => {
+      if (e && e.accesso) return accessoScaduto();
       // senza rete: se l'area c'era già, si continua con quella
       if (A) { toast(L('Senza rete: vedi i dati di prima.')); disegna(); return; }
       const c = copia();
       if (c && !e.delDatabase) { A = c; uniscoCoda(); impostaLingua(A.io.ruolo === 'titolare' ? 'it' : (A.io.lingua || 'it')); toast(L('Senza rete: vedi i dati di prima.')); disegna(); return; }
       app().innerHTML = `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
-        <h1>Non riesco a caricare</h1><p class="sotto">${esc(motivo(e))}</p>
-        <button class="btn pieno" id="riprova">Riprova</button></div>`;
+        <h1>${L('Non riesco a caricare')}</h1><p class="sotto">${esc(motivo(e))}</p>
+        <button class="btn pieno" id="riprova">${L('Riprova')}</button></div>`;
       document.getElementById('riprova').addEventListener('click', () => carica());
     });
   }
@@ -603,7 +622,7 @@ const PF = (() => {
   function chiDentro() {
     const oggi = Conti.oggi();
     const dip = A.persone.filter(p => p.attivo !== false);
-    const dentro = dip.filter(p => Conti.dentro(A.timbrature, p.id));
+    const dentro = dip.filter(p => Conti.dentro(A.timbrature, p.id, p));
     const assenti = dip.filter(p => assenzaDel(p.id, oggi));
     return { dip, dentro, assenti };
   }
@@ -616,9 +635,9 @@ const PF = (() => {
     const { dip, dentro, assenti } = chiDentro();
     const oggi = Conti.oggi(), adesso = Conti.roma(new Date().toISOString()).ora;
     const chieste = A.assenze.filter(a => a.stato === 'chiesta').length;
-    const oltre = dentro.map(p => ({ p, o: Conti.oltre(A.timbrature, p, turniAttivi(), null) })).filter(x => x.o && x.o.minuti >= Conti.TOLLERANZA);
+    const oltre = dentro.map(p => ({ p, o: Conti.oltre(A.timbrature, p, turniAttivi(), null, A.azienda) })).filter(x => x.o && x.o.minuti >= Conti.TOLLERANZA);
     const rit = Number(A.azienda.ritardo_minuti || 15);
-    const mancano = dip.filter(p => !Conti.dentro(A.timbrature, p.id) && !assenzaDel(p.id, oggi)
+    const mancano = dip.filter(p => !Conti.dentro(A.timbrature, p.id, p) && !assenzaDel(p.id, oggi)
       && !Conti.valide(A.timbrature).some(t => t.persona === p.id && Conti.roma(t.quando).giorno === oggi))
       .map(p => ({ p, u: Conti.turniDelGiorno(turniAttivi(), p.id, oggi).find(u => u.inizio) }))
       .filter(x => x.u && adesso >= piuMinuti(String(x.u.inizio).slice(0, 5), rit));
@@ -646,9 +665,9 @@ const PF = (() => {
   /* ------------------------------------------------------- oggi (titolare) */
   function statoPersona(p) {
     const oggi = Conti.oggi();
-    const d = Conti.dentro(A.timbrature, p.id);
+    const d = Conti.dentro(A.timbrature, p.id, p);
     if (d) {
-      const o = Conti.oltre(A.timbrature, p, turniAttivi(), null);
+      const o = Conti.oltre(A.timbrature, p, turniAttivi(), null, A.azienda);
       return `<span class="chip verde">Dentro dalle ${ora(d.quando)}</span>${o ? ` <span class="chip">${Conti.durataTesto(o.presenza)}</span>` : ''}`
         + (o && o.minuti >= Conti.TOLLERANZA ? ` <span class="chip arancio">oltre l’orario di ${Conti.durataTesto(o.minuti)}</span>` : '');
     }
@@ -657,7 +676,7 @@ const PF = (() => {
     const ultima = Conti.valide(A.timbrature).filter(t => t.persona === p.id && Conti.roma(t.quando).giorno === oggi)
       .sort((x, y) => y.quando.localeCompare(x.quando))[0];
     if (ultima) {
-      const o = ultima.verso === 'uscita' ? Conti.oltre(A.timbrature, p, turniAttivi(), ultima) : null;
+      const o = ultima.verso === 'uscita' ? Conti.oltre(A.timbrature, p, turniAttivi(), ultima, A.azienda) : null;
       return `<span class="chip">Uscito alle ${ora(ultima.quando)}</span>`
         + (o && o.minuti >= Conti.TOLLERANZA ? ` <span class="chip arancio">${Conti.durataTesto(o.minuti)} oltre l’orario</span>` : '');
     }
@@ -676,10 +695,10 @@ const PF = (() => {
       ${mancanti.map(t => `<div class="avviso rosso">${esc(nome(persona(t.persona)))} è entrato ${dataIt(Conti.roma(t.quando).giorno)} alle ${ora(t.quando)}
         e non ha timbrato l'uscita. <button class="link" data-az="correggi" data-id="${t.id}">Sistema</button></div>`).join('')}
       <div class="scheda">${persone.map(p => `<div class="persona">
-        <span class="avatar${Conti.dentro(A.timbrature, p.id) ? ' dentro' : ''}">${iniziale(p)}</span>
+        <span class="avatar${Conti.dentro(A.timbrature, p.id, p) ? ' dentro' : ''}">${iniziale(p)}</span>
         <span class="chi"><b>${esc(nome(p))}</b><span>${statoPersona(p)}</span></span>
-        <span class="azioni"><button class="btn piccolo ${Conti.dentro(A.timbrature, p.id) ? 'sec' : ''}" data-az="timbra-per" data-id="${p.id}">
-          ${Conti.dentro(A.timbrature, p.id) ? 'Uscita' : 'Entrata'}</button></span></div>`).join('')}</div>
+        <span class="azioni"><button class="btn piccolo ${Conti.dentro(A.timbrature, p.id, p) ? 'sec' : ''}" data-az="timbra-per" data-id="${p.id}">
+          ${Conti.dentro(A.timbrature, p.id, p) ? 'Uscita' : 'Entrata'}</button></span></div>`).join('')}</div>
       <button class="btn chiaro" data-az="timbra-per-ora">Timbra per qualcuno a un'altra ora…</button>
       <h2 class="sezione">Le timbrature di oggi</h2>
       <div class="scheda">${di && di.length ? di.map(t => rigaTimbratura(t)).join('') : '<p class="lista-vuota">Ancora nessuna.</p>'}</div>
@@ -689,12 +708,18 @@ const PF = (() => {
   const AREE = { fuori: ' · <b style="color:var(--rosso)">fuori area</b>', imprecisa: ' · posizione imprecisa', nd: ' · posizione non data' };
   function oltreRiga(t, p) {
     if (t.verso !== 'uscita' || t.valida === false || !p) return '';
-    const o = Conti.oltre(A.timbrature, p, turniAttivi(), t);
+    const o = Conti.oltre(A.timbrature, p, turniAttivi(), t, A.azienda);
     return o && o.minuti >= Conti.TOLLERANZA ? ` · <b style="color:var(--arancio)">+${Conti.durataTesto(o.minuti)}</b>` : '';
   }
   /* Dal 20/12/2026: se la timbratura è arrivata al server molto dopo l'ora segnata
      (fatta senza rete, o con l'orologio del telefono spostato) il titolare lo vede. */
   function ritardo(t) {
+    // dal 103 (Giulio, 20/12/2026) vale sempre l'ora del server: se la timbratura è stata fatta senza
+    // rete, l'ora del telefono resta solo come nota e il titolare la rimette con «Correggi»
+    if (t.ora_telefono) {
+      const g = Conti.roma(t.ora_telefono).giorno;
+      return ` · <b style="color:var(--arancio)">senza rete: il telefono diceva ${g === Conti.roma(t.quando).giorno ? '' : dataIt(g) + ' '}${ora(t.ora_telefono)}</b>`;
+    }
     if (!t.ricevuta || t.modo !== 'telefono') return '';
     if ((new Date(t.ricevuta) - new Date(t.quando)) / 60000 <= 5) return '';
     const g = Conti.roma(t.ricevuta).giorno;
@@ -714,7 +739,7 @@ const PF = (() => {
   }
   function vTimbra() {
     const oggi = Conti.oggi();
-    const dentro = Conti.dentro(A.timbrature, A.io.id);
+    const dentro = Conti.dentro(A.timbrature, A.io.id, A.io);
     const turni = Conti.turniDelGiorno(turniAttivi(), A.io.id, oggi);
     const u = ultimaMia();
     const coda = leggi(K_CODA, []).filter(c => c.tipo === 'io' && miaInCoda(c));
@@ -750,13 +775,18 @@ const PF = (() => {
     const giorni = f.giorni.filter(g => g.coppie.length).reverse();
     if (!giorni.length) return '';
     return `<details class="miei-giorni"><summary class="sotto">${L('Vedi i tuoi giorni del mese')}</summary>
-      ${giorni.map(g => `<div class="riga"><span>${nomeGiorno(g.giorno).slice(0, 3)} ${dataIt(g.giorno)}</span>
-        <span class="dx">${bdi(g.coppie.map(c => `${c.entrata || '?'}–${c.uscita || '?'}`).join(' '))}${g.mancante ? ` <b style="color:var(--rosso)">${L('manca l’uscita')}</b>` : g.coppie.some(c => !c.uscita) ? '' : ` · ${bdi(Conti.hhmm(g.lavoro))}`}</span></div>`).join('')}</details>`;
+      ${giorni.map(g => `<div class="riga"><span>${giornoBreve(g.giorno)} ${dataIt(g.giorno)}</span>
+        <span class="dx">${bdi(g.coppie.map(c => `${c.entrata || '?'}–${c.uscita || '?'}`).join(' '))}${g.mancante ? ` <b style="color:var(--rosso)">${L(g.manca === 'entrata' ? 'manca l’entrata' : 'manca l’uscita')}</b>` : g.coppie.some(c => !c.uscita) ? '' : ` · ${bdi(Conti.hhmm(g.lavoro))}`}</span></div>`).join('')}</details>`;
+  }
+  // il giorno abbreviato nella lingua del dipendente (tagliare le lettere rompe arabo e punjabi) (20/12/2026)
+  function giornoBreve(g) {
+    try { return new Intl.DateTimeFormat(LINGUA || 'it', { weekday: 'short', timeZone: 'UTC' }).format(new Date(g + 'T12:00:00Z')); }
+    catch (e) { return nomeGiorno(g).slice(0, 3); }
   }
   /* Il contatore dopo l'entrata (dal 31/10/2026): da quanto si lavora, quando
      finisce il turno e, dopo, di quanto lo si è passato. */
   function contatore(dal) {
-    const o = Conti.oltre(A.timbrature, A.io, turniAttivi(), null) || (() => {
+    const o = Conti.oltre(A.timbrature, A.io, turniAttivi(), null, A.azienda) || (() => {
       const durata = Conti.durataTurno(A.io, [], Conti.oggi()), f = new Date(new Date(dal).getTime() + durata * 60000);
       return { presenza: Math.floor((Date.now() - new Date(dal)) / 60000), durata, fine: f, minuti: Math.floor((Date.now() - f) / 60000) };
     })();
@@ -818,12 +848,19 @@ const PF = (() => {
     let partite = 0;
     return q.reduce((p, c) => p.then(() => !miaInCoda(c) ? null : rpcTempo('pf_timbra_io', c.args, 15000)
       .then(() => { partite++; via.add(c.args.p_chiave); })
-      .catch(e => { if (e.delDatabase) { via.add(c.args.p_chiave); rifiutate.push({ ...c, motivo: e.message }); } })), Promise.resolve())
+      // un fermo temporaneo dell'azienda (nomina da accettare, app non attiva) non è un rifiuto:
+      // la timbratura resta in coda e riparte quando l'azienda torna attiva (20/12/2026)
+      .catch(e => { if (e.delDatabase && !/nomina|non è attiva/i.test(e.message)) { via.add(c.args.p_chiave); rifiutate.push({ ...c, motivo: e.message }); } })), Promise.resolve())
       .finally(() => {
         scrivi(K_CODA, leggi(K_CODA, []).filter(c => !via.has(c.args.p_chiave)));
         if (rifiutate.length) scrivi(K_RIFIUTATE, [...leggi(K_RIFIUTATE, []), ...rifiutate]);
         svuoto = false;
-        if ((partite || rifiutate.length) && A) aggiorna(partite ? L('Partite le timbrature salvate ({n}).', { n: partite }) : null);
+        if ((partite || rifiutate.length) && A) {
+          const msg = partite ? L('Partite le timbrature salvate ({n}).', { n: partite }) : null;
+          // chi sta scrivendo (password, un modulo) non perde la schermata: si avvisa e basta (20/12/2026)
+          const scrive = document.querySelector('.velo') || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName));
+          if (scrive) { if (msg) toast(msg); } else aggiorna(msg);
+        }
       });
   }
   const rifiutateMie = () => leggi(K_RIFIUTATE, []).filter(miaInCoda);
@@ -934,8 +971,9 @@ const PF = (() => {
       ${ll.map(l => `<div class="campo"><textarea data-id="${l.id}" rows="3">${esc(l.testo)}</textarea></div>`).join('')}
       <div class="campo"><label for="l-nuovo">Un lavoro nuovo</label><textarea id="l-nuovo" rows="3" placeholder="Amrik e Jassmeet: cuccette gruppo 32"></textarea></div>
       <p class="errore" id="l-err"></p><button class="btn pieno" id="l-salva">Salva</button>`, f => {
-      f.querySelector('#l-salva').addEventListener('click', async () => {
-        const c = collegati();
+      f.querySelector('#l-salva').addEventListener('click', async ev => {
+        const c = collegati(), b = ev.currentTarget;
+        if (b.disabled) return; b.disabled = true;   // un doppio tocco non crea due lavori (20/12/2026)
         try {
           for (const t of f.querySelectorAll('textarea[data-id]')) {
             const vecchio = ll.find(l => l.id === t.dataset.id);
@@ -944,7 +982,7 @@ const PF = (() => {
           const n = f.querySelector('#l-nuovo').value;
           if (n.trim()) await rpc('pf_salva_lavoro', { p: { giorno: g, testo: n, persone: Settimana.nominate(n, c) } });
           chiudiFoglio(); aggiorna('Salvato.');
-        } catch (e) { f.querySelector('#l-err').textContent = motivo(e); }
+        } catch (e) { b.disabled = false; f.querySelector('#l-err').textContent = motivo(e); }
       });
     });
   }
@@ -964,7 +1002,9 @@ const PF = (() => {
           <span>e poi</span><input type="time" data-k="inizio2" aria-label="Inizio dopo la pausa"><span>–</span><input type="time" data-k="fine2" aria-label="Fine dopo la pausa"></div>
         <input type="checkbox" data-k="togli" hidden></div>
       <p class="errore" id="t-err"></p><button class="btn pieno" id="t-salva">Salva</button>`, f => {
-      f.querySelector('#t-salva').addEventListener('click', async () => {
+      f.querySelector('#t-salva').addEventListener('click', async ev => {
+        const b = ev.currentTarget;
+        if (b.disabled) return; b.disabled = true;   // un doppio tocco non crea due turni-tipo (20/12/2026)
         try {
           for (const r of f.querySelectorAll('.tipo-riga')) {
             const v = k => r.querySelector(`[data-k="${k}"]`);
@@ -973,7 +1013,7 @@ const PF = (() => {
               inizio2: v('inizio2').value, fine2: v('fine2').value, attivo: !v('togli').checked, posizione: r.dataset.id ? '' : A.tipi.length + 1 } });
           }
           chiudiFoglio(); aggiorna('Turni salvati.');
-        } catch (e) { f.querySelector('#t-err').textContent = motivo(e); }
+        } catch (e) { b.disabled = false; f.querySelector('#t-err').textContent = motivo(e); }
       });
     });
   }
@@ -1025,6 +1065,7 @@ const PF = (() => {
       f.querySelector('#t-salva').addEventListener('click', () => {
         const giorno = val('t-giorno'); const ogni = f.querySelector('#t-ogni').checked;
         if (!val('t-inizio') || !val('t-fine')) return (f.querySelector('#t-err').textContent = 'Scrivi le ore.');
+        if (!giorno) return (f.querySelector('#t-err').textContent = 'Scegli il giorno.');   // senza giorno il turno non si vedeva da nessuna parte (20/12/2026)
         const p = { id: u ? u.id : '', persona: val('t-persona'), mansione: val('t-mansione'), inizio: val('t-inizio'), fine: val('t-fine'),
           compito: val('t-compito') || '', giorno: ogni ? '' : giorno, giorno_settimana: ogni ? Conti.giornoSettimana(giorno) : '' };
         salvaE('pf_salva_turno', { p }, 'Turno salvato.', f);
@@ -1088,6 +1129,8 @@ const PF = (() => {
       dal.addEventListener('change', () => { if (al.value < dal.value) al.value = dal.value; });
       f.querySelector('#a-salva').addEventListener('click', () => {
         if (al.value < dal.value) return (f.querySelector('#a-err').textContent = L('Il giorno di fine viene prima dell’inizio.'));
+        const oreP = Number(String(f.querySelector('#a-ore').value).replace(',', '.'));
+        if (tipo.value === 'permesso' && !(oreP >= 0.5 && oreP <= 12)) return (f.querySelector('#a-err').textContent = L('Le ore di permesso vanno da 0,5 a 12.'));
         const p = { tipo: tipo.value, dal: dal.value, al: al.value, nota: f.querySelector('#a-nota').value,
           ore: tipo.value === 'permesso' ? f.querySelector('#a-ore').value : '' };
         if (tit) p.persona = f.querySelector('#a-persona').value;
@@ -1190,26 +1233,30 @@ const PF = (() => {
     foglio(`${nome(f.persona)} · ${MESI[Number(mese.slice(5)) - 1]}`, `
       <div class="scorre"><table class="tab-tabella"><tr><th>Giorno</th><th>Orari</th><th>Ore</th><th>Str.</th></tr>
       ${righe.map(g => `<tr><td>${GIORNI[Conti.giornoSettimana(g.giorno)].slice(0, 3)} ${dataIt(g.giorno)}</td>
-        <td>${g.causale && g.causale !== 'ordinario' && !g.coppie.length ? TIPI[g.causale] : g.coppie.map(c => `${c.entrata || '?'}–${c.uscita || '<b style="color:var(--rosso)">?</b>'}`).join(' ')}</td>
+        <td>${g.causale && g.causale !== 'ordinario' && !g.coppie.length ? TIPI[g.causale] : g.coppie.map(c => `${c.entrata || '<b style="color:var(--rosso)">?</b>'}–${c.uscita || '<b style="color:var(--rosso)">?</b>'}`).join(' ')}${g.coppie.some(c => c.telefono) ? ' <span style="color:var(--arancio)">senza rete</span>' : ''}</td>
         <td>${Conti.hhmm(g.lavoro)}</td><td>${g.straordinario ? Conti.hhmm(g.straordinario) : ''}</td></tr>`).join('')
         || '<tr><td colspan="4" class="lista-vuota">Niente in questo mese.</td></tr>'}</table></div>
       <p class="sotto">Per correggere un orario: Oggi → tocca la timbratura, oppure «Timbra per qualcuno a un'altra ora».</p>`);
   }
+  // nell'Excel le ore con due decimali; i totali sono calcolati al minuto (20/12/2026)
+  const due = n => Math.round(n * 100) / 100;
   function righeExcel(f) {
     return f.giorni.map(g => ({
       Giorno: g.giorno.split('-').reverse().join('/'), 'Giorno della settimana': GIORNI[Conti.giornoSettimana(g.giorno)],
       'Entrate e uscite': g.coppie.map(c => `${c.entrata || '?'}-${c.uscita || '?'}`).join(' '),
-      'Ore lavorate': g.lavoro, 'Pausa tolta': g.pausa, Ordinario: g.ordinario, Straordinario: g.straordinario,
-      Causale: g.causale ? TIPI[g.causale] || 'Ordinario' : '', 'Permesso (ore)': g.permesso || '', Note: g.mancante ? 'Uscita mancante' : ''
+      'Ore lavorate': due(g.lavoro), 'Pausa tolta': due(g.pausa), Ordinario: due(g.ordinario), Straordinario: due(g.straordinario),
+      Causale: g.causale ? TIPI[g.causale] || 'Ordinario' : '', 'Permesso (ore)': g.permesso ? due(g.permesso) : '',
+      Note: [g.mancante ? (g.manca === 'entrata' ? 'Entrata mancante' : 'Uscita mancante') : '',
+        g.coppie.some(c => c.telefono) ? 'Timbratura fatta senza rete' : ''].filter(Boolean).join('; ')
     }));
   }
   function excel(ff) {
     caricaLib(LIB.xlsx, 'XLSX').then(X => {
       const wb = X.utils.book_new();
       const riep = ff.map(f => ({ Persona: nome(f.persona), 'Orario di contratto (ore/giorno)': f.persona.ore_giorno,
-        'Giorni di presenza': f.totale.presenze, 'Ore lavorate': f.totale.lavoro, Ordinario: f.totale.ordinario,
-        Straordinario: f.totale.straordinario, 'Ferie (giorni)': f.totale.ferie, 'Riposi (giorni)': f.totale.riposo,
-        'Malattia (giorni)': f.totale.malattia, 'Permessi (ore)': f.totale.permesso, 'Giorni con uscita mancante': f.totale.mancanti }));
+        'Giorni di presenza': f.totale.presenze, 'Ore lavorate': due(f.totale.lavoro), Ordinario: due(f.totale.ordinario),
+        Straordinario: due(f.totale.straordinario), 'Ferie (giorni)': f.totale.ferie, 'Riposi (giorni)': f.totale.riposo,
+        'Malattia (giorni)': f.totale.malattia, 'Permessi (ore)': due(f.totale.permesso), 'Giorni con timbratura mancante': f.totale.mancanti }));
       X.utils.book_append_sheet(wb, X.utils.json_to_sheet(riep), 'Riepilogo');
       ff.forEach(f => X.utils.book_append_sheet(wb, X.utils.json_to_sheet(righeExcel(f)), nome(f.persona).replace(/[\\/?*[\]:]/g, '').slice(0, 31) || 'Persona'));
       X.writeFile(wb, `Presenze ${A.azienda.ragione} ${mese}.xlsx`.replace(/[\\/:*?"<>|]/g, ''));
@@ -1262,11 +1309,19 @@ const PF = (() => {
       const { data: fat, error } = await au.mfa.listFactors(); if (error) throw error;
       fattore = (fat && fat.totp || []).find(x => x.status === 'verified') || null;
       if (!fattore) {
-        // nessun telefono collegato: si tolgono i tentativi lasciati a metà e se ne crea uno nuovo col QR
-        for (const x of (fat && fat.all || []).filter(x => x.status !== 'verified')) await au.mfa.unenroll({ factorId: x.id });
-        const { data, error: e2 } = await au.mfa.enroll({ factorType: 'totp', issuer: 'Easy Pro Farmer', friendlyName: 'Easy ' + new Date().toISOString().slice(0, 16) });
-        if (e2) throw e2;
-        collega = data;
+        // se la pagina si ricarica dopo aver inquadrato il QR, si riusa lo stesso (resta solo in questa
+        // scheda del browser): la voce già nell'app di autenticazione continua a valere (20/12/2026)
+        let salvato = null; try { salvato = JSON.parse(sessionStorage.getItem('pf-mfa') || 'null'); } catch (e) {}
+        const aperti = (fat && fat.all || []).filter(x => x.status !== 'verified');
+        if (salvato && aperti.some(x => x.id === salvato.id)) collega = salvato;
+        else {
+          // nessun telefono collegato: si tolgono i tentativi lasciati a metà e se ne crea uno nuovo col QR
+          for (const x of aperti) await au.mfa.unenroll({ factorId: x.id });
+          const { data, error: e2 } = await au.mfa.enroll({ factorType: 'totp', issuer: 'Easy Pro Farmer', friendlyName: 'Easy ' + new Date().toISOString().slice(0, 16) });
+          if (e2) throw e2;
+          collega = data;
+          try { sessionStorage.setItem('pf-mfa', JSON.stringify({ id: data.id, totp: { qr_code: data.totp.qr_code, secret: data.totp.secret } })); } catch (e) {}
+        }
       }
     } catch (e) {
       app().innerHTML = `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
@@ -1297,6 +1352,7 @@ const PF = (() => {
       try {
         const { error } = await au.mfa.challengeAndVerify({ factorId: (collega || fattore).id, code: codice }); if (error) throw error;
         if (collega) toast('Telefono collegato.');
+        try { sessionStorage.removeItem('pf-mfa'); } catch (e) {}
         carica();
       } catch (e) {
         b.disabled = false; b.textContent = testo;
@@ -1610,7 +1666,9 @@ const PF = (() => {
         metti({ tipo: 'io', args });
         A.timbrature.push({ id: chiave, persona: A.io.id, verso, quando, modo: 'telefono', valida: true, inCoda: true });
         salvaCopia();
-        esito(true, L('Salvata sul telefono'), L('Sei senza rete: la timbratura delle {ora} parte appena torna il segnale.', { ora: ora(quando) }));
+        // dal 103 (Giulio, 20/12/2026) il dipendente non sceglie l'ora: vale quella d'arrivo, il titolare la corregge
+        esito(true, L('Salvata sul telefono'), L('Sei senza rete: la timbratura delle {ora} parte appena torna il segnale.', { ora: ora(quando) })
+          + ' ' + L('Senza rete: la timbratura vale dall’ora in cui arriva. Se l’ora è sbagliata, la corregge il titolare.'));
         disegna();
       });
     });
@@ -1768,9 +1826,11 @@ const PF = (() => {
   }
   function togliNotifiche() {
     if (DEMO || !('serviceWorker' in navigator)) return Promise.resolve();
-    return navigator.serviceWorker.getRegistration().then(reg => reg && reg.pushManager.getSubscription())
-      .then(s => s && rpc('pf_togli_iscrizione', { endpoint: s.endpoint }).catch(() => {}).then(() => s.unsubscribe()))
-      .catch(() => {});
+    // si toglie solo l'iscrizione di chi esce: sullo stesso telefono può esserci un altro account
+    // che continua a ricevere i suoi avvisi (103, 20/12/2026). Al massimo 5 secondi, poi si esce lo stesso.
+    return Promise.race([navigator.serviceWorker.getRegistration().then(reg => reg && reg.pushManager.getSubscription())
+      .then(s => s && rpc('pf_togli_iscrizione', { endpoint: s.endpoint }).catch(() => {}))
+      .catch(() => {}), new Promise(ok => setTimeout(ok, 5000))]);
   }
 
   /* ---------------------------------------------------- fogli (modali) */
@@ -1814,7 +1874,7 @@ const PF = (() => {
   /* ----------------------------------------------- timbrare per un altro */
   function timbraPer(pid) {
     const p = persona(pid);
-    const verso = Conti.dentro(A.timbrature, pid) ? 'uscita' : 'entrata';
+    const verso = Conti.dentro(A.timbrature, pid, persona(pid)) ? 'uscita' : 'entrata';
     // un tocco per sbaglio scorrendo la lista non segna più niente (20/12/2026)
     if (!confirm(`Segno l’${verso} di ${nome(p)} adesso, alle ${Conti.roma(new Date().toISOString()).ora}?`)) return;
     rpc('pf_timbra_per', { p_persona: pid, p_verso: verso, p_quando: null, p_motivo: null })
@@ -1834,6 +1894,14 @@ const PF = (() => {
       f.querySelector('#x-salva').addEventListener('click', () => {
         const quando = istante(f.querySelector('#x-giorno').value, f.querySelector('#x-ora').value);
         if (!quando) return (f.querySelector('#x-err').textContent = 'Giorno e ora, per favore.');
+        // come nella correzione: un'uscita senza entrata prima, o due entrate di fila, si confermano (20/12/2026)
+        const chi = f.querySelector('#x-persona').value, v = f.querySelector('#x-verso').value, per = persona(chi);
+        const prima = Conti.valide(A.timbrature).filter(x => x.persona === chi && x.quando < quando
+          && new Date(quando) - new Date(x.quando) < Conti.apertaMs(per)).sort((a, b) => a.quando.localeCompare(b.quando)).pop();
+        if (v === 'uscita' && (!prima || prima.verso !== 'entrata')
+          && !confirm(`Prima delle ${f.querySelector('#x-ora').value} ${per ? nome(per) : ''} non ha un’entrata aperta: questa uscita resterebbe da sola. Va bene lo stesso?`)) return;
+        if (v === 'entrata' && prima && prima.verso === 'entrata'
+          && !confirm(`${per ? nome(per) : 'Questa persona'} ha già un’entrata alle ${ora(prima.quando)} senza uscita. Segno un’altra entrata lo stesso?`)) return;
         salvaE('pf_timbra_per', { p_persona: f.querySelector('#x-persona').value, p_verso: f.querySelector('#x-verso').value,
           p_quando: quando, p_motivo: f.querySelector('#x-motivo').value }, 'Salvata.', f);
       });
@@ -1852,6 +1920,8 @@ const PF = (() => {
         <option value="uscita"${t.verso === 'uscita' ? ' selected' : ''}>Uscita</option></select></div>
       <div class="due"><div class="campo"><label for="c-giorno">Giorno</label><input id="c-giorno" type="date" value="${r.giorno}"></div>
         <div class="campo"><label for="c-ora">Ora giusta</label><input id="c-ora" type="time" value="${r.ora}"></div></div>
+      ${t.ora_telefono ? `<p class="sotto">Fatta senza rete: il telefono diceva ${dataIt(Conti.roma(t.ora_telefono).giorno)} alle ${ora(t.ora_telefono)}.</p>
+        <button class="btn sec" id="c-telefono" type="button">Usa l’ora del telefono</button>` : ''}
       <div class="campo"><label for="c-motivo">Motivo (obbligatorio)</label><input id="c-motivo" maxlength="200"></div>
       <p class="errore" id="c-err"></p>
       <button class="btn pieno" id="c-salva">Correggi</button><button class="btn chiaro" id="c-annulla">Era sbagliata: annullala</button>
@@ -1861,9 +1931,26 @@ const PF = (() => {
         <div class="campo"><label for="c-pmotivo">Motivo</label><input id="c-pmotivo" maxlength="300" placeholder="Per esempio: dubbio sulla timbratura del 7/11"></div>
         <button class="btn sec" id="c-pos" type="button">Vedi la posizione</button><p class="sotto" id="c-pos-esito"></p></details>` : ''}`, f => {
       const m = () => f.querySelector('#c-motivo').value;
-      f.querySelector('#c-salva').addEventListener('click', () => salvaE('pf_correggi', { p_id: t.id,
-        p_quando: istante(f.querySelector('#c-giorno').value, f.querySelector('#c-ora').value), p_verso: f.querySelector('#c-verso').value,
-        p_annulla: false, p_motivo: m() }, 'Corretta.', f));
+      const tel = f.querySelector('#c-telefono');
+      if (tel) tel.addEventListener('click', () => {
+        const rt = Conti.roma(t.ora_telefono);
+        f.querySelector('#c-giorno').value = rt.giorno; f.querySelector('#c-ora').value = rt.ora;
+        if (!m()) f.querySelector('#c-motivo').value = 'Fatta senza rete: ora del telefono';
+      });
+      f.querySelector('#c-salva').addEventListener('click', () => {
+        const q = istante(f.querySelector('#c-giorno').value, f.querySelector('#c-ora').value), v = f.querySelector('#c-verso').value;
+        // un'ora che scavalca la timbratura prima o dopo (per esempio un'uscita prima dell'entrata) si conferma (20/12/2026)
+        if (q) {
+          const altre = Conti.valide(A.timbrature).filter(x => x.persona === t.persona && x.id !== t.id).sort((a, b) => a.quando.localeCompare(b.quando));
+          const prima = altre.filter(x => x.quando < t.quando).pop(), dopo = altre.find(x => x.quando > t.quando);
+          const scavalca = (prima && new Date(q) <= new Date(prima.quando)) || (dopo && new Date(q) >= new Date(dopo.quando));
+          const versoStrano = v === 'uscita' && prima && prima.verso !== 'entrata' && !scavalca;
+          if ((scavalca || versoStrano) && !confirm(scavalca
+            ? `Con le ${f.querySelector('#c-ora').value} questa ${v} viene ${prima && new Date(q) <= new Date(prima.quando) ? 'prima' : 'dopo'} di un’altra timbratura (${v === 'uscita' ? 'per esempio prima dell’entrata' : 'l’ordine cambia'}). Va bene lo stesso?`
+            : 'Prima di questa uscita non c’è un’entrata. Va bene lo stesso?')) return;
+        }
+        salvaE('pf_correggi', { p_id: t.id, p_quando: q, p_verso: v, p_annulla: false, p_motivo: m() }, 'Corretta.', f);
+      });
       f.querySelector('#c-annulla').addEventListener('click', () => salvaE('pf_correggi', { p_id: t.id, p_quando: null, p_verso: null, p_annulla: true, p_motivo: m() }, 'Annullata.', f));
       const u = f.querySelector('#c-uscita');
       // l'uscita mancante si propone il giorno dell'entrata, non oggi (20/12/2026)
@@ -2038,9 +2125,15 @@ const PF = (() => {
     if (!DEMO) scrivi('pf-chiosco', null);
     if (location.hash === '#chiosco' || /^#t=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
     if (DEMO) return carica(() => disegna());
-    collegamento().auth.getSession().catch(() => ({ data: {} })).then(({ data }) => {
+    // in stalla il telefono può dirsi «connesso» senza dati: il rinnovo dell'accesso non risponde.
+    // Dopo 6 secondi, o se il rinnovo non è riuscito ma l'accesso è ancora sul telefono, si apre
+    // dalla copia e le timbrature vanno in coda (20/12/2026)
+    const accessoSalvato = () => { try { return !!localStorage.getItem('pf-accesso'); } catch (e) { return false; } };
+    Promise.race([collegamento().auth.getSession(), new Promise(ok => setTimeout(() => ok({ data: {}, lento: true }), copia() ? 6000 : 45000))])
+      .catch(() => ({ data: {}, lento: true })).then(({ data, error, lento }) => {
+      data = data || {};
       try { localStorage.removeItem('pf-telefono'); } catch (e) {}   // il vecchio collegamento senza e-mail (fino al 30/10/2026)
-      if (!data.session && navigator.onLine === false && copia()) {
+      if (!data.session && copia() && (navigator.onLine === false || ((lento || error) && accessoSalvato()))) {
         // senza segnale il gettone non si rinnova: si apre dalla copia, le timbrature vanno in coda
         A = copia(); uniscoCoda(); impostaLingua(A.io.ruolo === 'titolare' ? 'it' : (A.io.lingua || 'it'));
         toast(L('Senza rete: vedi i dati di prima.')); return disegna();

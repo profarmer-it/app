@@ -104,23 +104,28 @@ const Settimana = (() => {
   /* ---------------------------------------------------------------- avvisi
      turni: [{ persona, giorno, inizio, fine, mansione }] dei 7 giorni;
      riposi: { personaId: Set(giorni) }; persone: [{ id, nome }]. */
+  // minuti dell'ora italiana vera: nelle notti del cambio d'ora un turno 22-06 dura 7 o 9 ore (20/12/2026)
   function istante(g, hm) {
+    if (typeof Conti !== 'undefined' && Conti.istante) return Conti.istante(g, String(hm).slice(0, 5)).getTime() / 60000;
     const [a, m, d] = g.split('-').map(Number);
     const [h, mi] = hm.split(':').map(Number);
-    return Date.UTC(a, m - 1, d, h, mi) / 60000;            // minuti; il fuso non conta per le differenze
+    return Date.UTC(a, m - 1, d, h, mi) / 60000;
   }
+  const giornoDopo = g => { const d = new Date(g + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
   function avvisi({ giorni, turni, riposi, persone, tipi }) {
     const out = [], ore = {};
     const nomeDi = id => (persone.find(p => p.id === id) || {}).nome || '?';
     const dataBreve = g => ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'][new Date(g + 'T12:00:00Z').getUTCDay()] + ' ' + g.slice(8) + '/' + g.slice(5, 7);
     for (const p of persone) {
       const miei = turni.filter(u => u.persona === p.id && u.inizio && u.fine).map(u => {
-        const a = istante(u.giorno, u.inizio); let b = istante(u.giorno, u.fine); if (b <= a) b += 1440;
+        const a = istante(u.giorno, u.inizio); let b = istante(u.giorno, u.fine); if (b <= a) b = istante(giornoDopo(u.giorno), u.fine);
         return { ...u, a, b };
       }).sort((x, y) => x.a - y.a);
       const rip = riposi[p.id] || new Set();
       if (!miei.length) continue;
       // nessun giorno libero nei 7
+      // giorno libero = nessun turno che comincia quel giorno, come la «Festa» del foglio: chi smonta alle 6 dalla notte
+      // e riattacca la sera dopo ha comunque più di 24 ore di fila (provato il 20/12/2026: l'altra regola dava falsi avvisi)
       const liberi = giorni.filter(g => rip.has(g) || !miei.some(u => u.giorno === g));
       if (!liberi.length) out.push({ tipo: 'riposo', persona: p.id, testo: `${p.nome} non ha nessun giorno di riposo in settimana.` });
       // in festa e in turno lo stesso giorno

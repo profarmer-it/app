@@ -17,6 +17,8 @@ window.Antirobot = (() => {
       s.async = true;
       s.onload = () => ok(window.turnstile);
       s.onerror = () => { libreria = null; ko(new Error('antirobot')); };
+      // se lo script di Cloudflare resta appeso, dopo 10 secondi si va avanti senza gettone (20/12/2026)
+      setTimeout(() => { if (!window.turnstile) { libreria = null; ko(new Error('antirobot')); } }, 10000);
       document.head.appendChild(s);
     });
     return libreria;

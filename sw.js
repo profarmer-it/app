@@ -52,11 +52,16 @@ self.addEventListener('fetch', ev => {
     // con segnale debole la rete può non rispondere per molto: dopo 4 secondi si apre la
     // copia sul telefono, e la pagina nuova (se arriva) resta per la prossima volta (20/12/2026)
     ev.respondWith((async () => {
-      const rete = fetch(req).then(async r => {
-        if (r.ok && /^\/(index\.html)?$/.test(url.pathname)) await (await caches.open(CACHE)).put(pagina, r.clone());
-        return r;
-      });
-      ev.waitUntil(rete.catch(() => null));
+      const rete = fetch(req);
+      // la pagina nuova si tiene solo dopo aver messo da parte i suoi script e stili (?v= nuovi): con il
+      // segnale che cade a metà la copia resta quella di prima, che funziona (20/12/2026)
+      ev.waitUntil(rete.then(async r => {
+        if (!r.ok || !/^\/(index\.html)?$/.test(url.pathname)) return;
+        const copiaPagina = r.clone(), html = await r.clone().text(), cache = await caches.open(CACHE);
+        const file = [...html.matchAll(/(?:href|src)="([^"#:]+\?v=[^"]+)"/g)].map(m => m[1]);
+        for (const f of file) if (!(await cache.match(f))) { const x = await fetch(f); if (!x.ok) return; await cache.put(f, x); }
+        await cache.put(pagina, copiaPagina);
+      }).catch(() => null));
       const copia = async () => (await caches.match(req)) || (await caches.match(pagina));
       try {
         const r = await Promise.race([rete, new Promise((_, ko) => setTimeout(() => ko(new Error('lenta')), 4000))]);
@@ -97,7 +102,12 @@ self.addEventListener('notificationclick', ev => {
   ev.waitUntil((async () => {
     const aperte = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of aperte) {
-      if (c.url.startsWith(self.location.origin)) { await c.focus(); return c.navigate ? c.navigate(link) : null; }
+      if (c.url.startsWith(self.location.origin)) {
+        await c.focus();
+        // una finestra non ancora seguita dal service worker non si sposta: allora se ne apre una (20/12/2026)
+        try { if (c.navigate) { await c.navigate(link); return; } } catch (e) {}
+        return self.clients.openWindow(link);
+      }
     }
     return self.clients.openWindow(link);
   })());
