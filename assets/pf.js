@@ -524,9 +524,14 @@ const PF = (() => {
   const svg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONE[k]}</svg>`;
 
   function voci() {
-    if (titolare()) return [['home', 'Home'], ['oggi', 'Oggi'], ['turni', 'Turni'], ['ferie', 'Ferie'], ['mese', 'Mese'], ['altro', 'Altro']];
-    return [['timbra', L('Timbra')], ['turni', L('Turni')], ['ferie', L('Ferie')], ['compiti', L('Compiti')], ['profilo', L('Profilo')]];
+    // un'azienda può spegnere i turni (Impostazioni → Regole, 20/12/2026): la scheda sparisce per tutti
+    const v = titolare() ? [['home', 'Home'], ['oggi', 'Oggi'], ['turni', 'Turni'], ['ferie', 'Ferie'], ['mese', 'Mese'], ['altro', 'Altro']]
+      : [['timbra', L('Timbra')], ['turni', L('Turni')], ['ferie', L('Ferie')], ['compiti', L('Compiti')], ['profilo', L('Profilo')]];
+    return conTurni() ? v : v.filter(x => x[0] !== 'turni');
   }
+  function conTurni() { return !A || !A.azienda || A.azienda.usa_turni !== false; }
+  // senza turni la fine del lavoro si conta dalle ore di contratto, anche se ne restano di vecchi
+  const turniAttivi = () => conTurni() ? A.turni : [];
   function vistaDaHash() {
     const h = location.hash.replace('#', '').split('=')[0];
     const ok = voci().map(v => v[0]);
@@ -592,11 +597,11 @@ const PF = (() => {
     const { dip, dentro, assenti } = chiDentro();
     const oggi = Conti.oggi(), adesso = Conti.roma(new Date().toISOString()).ora;
     const chieste = A.assenze.filter(a => a.stato === 'chiesta').length;
-    const oltre = dentro.map(p => ({ p, o: Conti.oltre(A.timbrature, p, A.turni, null) })).filter(x => x.o && x.o.minuti >= Conti.TOLLERANZA);
+    const oltre = dentro.map(p => ({ p, o: Conti.oltre(A.timbrature, p, turniAttivi(), null) })).filter(x => x.o && x.o.minuti >= Conti.TOLLERANZA);
     const rit = Number(A.azienda.ritardo_minuti || 15);
     const mancano = dip.filter(p => !Conti.dentro(A.timbrature, p.id) && !assenzaDel(p.id, oggi)
       && !Conti.valide(A.timbrature).some(t => t.persona === p.id && Conti.roma(t.quando).giorno === oggi))
-      .map(p => ({ p, u: Conti.turniDelGiorno(A.turni, p.id, oggi).find(u => u.inizio) }))
+      .map(p => ({ p, u: Conti.turniDelGiorno(turniAttivi(), p.id, oggi).find(u => u.inizio) }))
       .filter(x => x.u && adesso >= piuMinuti(String(x.u.inizio).slice(0, 5), rit));
     const cose = [
       ...oltre.map(x => `<a class="riga cosa" href="#oggi"><span><b>${esc(x.p.nome)}</b> è oltre l’orario</span><span class="chip arancio">${Conti.durataTesto(x.o.minuti)}</span></a>`),
@@ -624,7 +629,7 @@ const PF = (() => {
     const oggi = Conti.oggi();
     const d = Conti.dentro(A.timbrature, p.id);
     if (d) {
-      const o = Conti.oltre(A.timbrature, p, A.turni, null);
+      const o = Conti.oltre(A.timbrature, p, turniAttivi(), null);
       return `<span class="chip verde">Dentro dalle ${ora(d.quando)}</span>${o ? ` <span class="chip">${Conti.durataTesto(o.presenza)}</span>` : ''}`
         + (o && o.minuti >= Conti.TOLLERANZA ? ` <span class="chip arancio">oltre l’orario di ${Conti.durataTesto(o.minuti)}</span>` : '');
     }
@@ -633,11 +638,11 @@ const PF = (() => {
     const ultima = Conti.valide(A.timbrature).filter(t => t.persona === p.id && Conti.roma(t.quando).giorno === oggi)
       .sort((x, y) => y.quando.localeCompare(x.quando))[0];
     if (ultima) {
-      const o = ultima.verso === 'uscita' ? Conti.oltre(A.timbrature, p, A.turni, ultima) : null;
+      const o = ultima.verso === 'uscita' ? Conti.oltre(A.timbrature, p, turniAttivi(), ultima) : null;
       return `<span class="chip">Uscito alle ${ora(ultima.quando)}</span>`
         + (o && o.minuti >= Conti.TOLLERANZA ? ` <span class="chip arancio">${Conti.durataTesto(o.minuti)} oltre l’orario</span>` : '');
     }
-    const t = Conti.turniDelGiorno(A.turni, p.id, oggi)[0];
+    const t = Conti.turniDelGiorno(turniAttivi(), p.id, oggi)[0];
     return t ? `<span class="chip">Turno alle ${t.inizio}</span>` : '<span class="chip">Fuori</span>';
   }
   function vOggi() {
@@ -665,7 +670,7 @@ const PF = (() => {
   const AREE = { fuori: ' · <b style="color:var(--rosso)">fuori area</b>', imprecisa: ' · posizione imprecisa', nd: ' · posizione non data' };
   function oltreRiga(t, p) {
     if (t.verso !== 'uscita' || t.valida === false || !p) return '';
-    const o = Conti.oltre(A.timbrature, p, A.turni, t);
+    const o = Conti.oltre(A.timbrature, p, turniAttivi(), t);
     return o && o.minuti >= Conti.TOLLERANZA ? ` · <b style="color:var(--arancio)">+${Conti.durataTesto(o.minuti)}</b>` : '';
   }
   /* Dal 20/12/2026: se la timbratura è arrivata al server molto dopo l'ora segnata
@@ -691,7 +696,7 @@ const PF = (() => {
   function vTimbra() {
     const oggi = Conti.oggi();
     const dentro = Conti.dentro(A.timbrature, A.io.id);
-    const turni = Conti.turniDelGiorno(A.turni, A.io.id, oggi);
+    const turni = Conti.turniDelGiorno(turniAttivi(), A.io.id, oggi);
     const u = ultimaMia();
     const coda = leggi(K_CODA, []).filter(c => c.tipo === 'io' && miaInCoda(c));
     const verifica = A.azienda.verifica;
@@ -709,9 +714,9 @@ const PF = (() => {
       ${rifiutateMie().map(c => `<div class="avviso rosso">${L('Questa timbratura non è stata registrata: {verso} del {giorno} alle {ora}.', { verso: L(c.args.p_verso || ''), giorno: dataIt(Conti.roma(c.args.p_ora_telefono).giorno), ora: bdi(ora(c.args.p_ora_telefono)) })}
         <br><span class="sotto">${esc(c.motivo || '')}</span><br>${L('Dillo al titolare: la segna lui.')}
         <button class="link" data-az="rifiutata-vista" data-chiave="${esc(c.args.p_chiave)}">${L('Ho capito')}</button></div>`).join('')}
-      <div class="scheda"><h2 class="sezione" style="margin:0 0 2px">${L('Il tuo turno di oggi')}</h2>
+      ${conTurni() ? `<div class="scheda"><h2 class="sezione" style="margin:0 0 2px">${L('Il tuo turno di oggi')}</h2>
         ${turni.length ? turni.map(t => `<div class="riga"><span>${esc(t.mansione)}${t.nota ? ` <small class="sotto">${esc(t.nota)}</small>` : ''}</span><span class="dx">${bdi(`${t.inizio}–${t.fine}`)}</span></div>`).join('')
-          : `<p class="lista-vuota">${L('Oggi non hai turni.')}</p>`}</div>
+          : `<p class="lista-vuota">${L('Oggi non hai turni.')}</p>`}</div>` : ''}
       ${(A.lavori || []).some(l => l.giorno === oggi) ? `<div class="scheda"><h2 class="sezione" style="margin:0 0 2px">${L('I lavori di oggi')}</h2>
         ${(A.lavori || []).filter(l => l.giorno === oggi).map(l => `<p class="lavoro">${esc(l.testo)}</p>`).join('')}</div>` : ''}
       <div class="scheda"><div class="riga"><span>${L('Ultima timbratura')}</span><span class="dx">${u
@@ -732,7 +737,7 @@ const PF = (() => {
   /* Il contatore dopo l'entrata (dal 31/10/2026): da quanto si lavora, quando
      finisce il turno e, dopo, di quanto lo si è passato. */
   function contatore(dal) {
-    const o = Conti.oltre(A.timbrature, A.io, A.turni, null) || (() => {
+    const o = Conti.oltre(A.timbrature, A.io, turniAttivi(), null) || (() => {
       const durata = Conti.durataTurno(A.io, [], Conti.oggi()), f = new Date(new Date(dal).getTime() + durata * 60000);
       return { presenza: Math.floor((Date.now() - new Date(dal)) / 60000), durata, fine: f, minuti: Math.floor((Date.now() - f) / 60000) };
     })();
@@ -1427,6 +1432,10 @@ const PF = (() => {
         <div class="campo"><label for="r-pdopo">…oltre queste ore nel giorno</label><input id="r-pdopo" type="number" inputmode="decimal" min="0" max="16" step="0.5" value="${z.pausa_dopo_ore}"></div></div>
       <div class="campo"><label for="r-rit">Promemoria a chi non ha timbrato, minuti dopo l’inizio del turno</label><input id="r-rit" type="number" inputmode="numeric" min="5" max="240" value="${z.ritardo_minuti}"></div>
       <div class="campo"><label for="r-soglia">Avviso se gli straordinari del mese superano (ore)</label><input id="r-soglia" type="number" inputmode="numeric" min="0" max="200" value="${z.soglia_straordinari_mese}"></div>
+      <div class="campo"><label for="r-turni">I turni</label><select id="r-turni">
+        <option value="true"${conTurni() ? ' selected' : ''}>usa i turni della settimana</option>
+        <option value="false"${conTurni() ? '' : ' selected'}>niente turni: si timbra e basta</option></select></div>
+      <p class="sotto">Senza turni sparisce la scheda «Turni» per tutti e la fine del lavoro si conta dalle ore di contratto di ognuno.</p>
       <div class="campo"><label for="r-ver">Quando si timbra dal telefono</label><select id="r-ver">
         <option value="posizione"${(z.verifica || 'posizione') === 'posizione' ? ' selected' : ''}>registra la posizione di quel momento</option>
         <option value="nessuna"${z.verifica === 'nessuna' ? ' selected' : ''}>non usare la posizione</option></select></div>
@@ -1436,7 +1445,7 @@ const PF = (() => {
       f.querySelector('#r-salva').addEventListener('click', () => salvaE('pf_salva_regole', { p: {
         pausa_minuti: f.querySelector('#r-pmin').value, pausa_dopo_ore: f.querySelector('#r-pdopo').value,
         ritardo_minuti: f.querySelector('#r-rit').value, soglia_straordinari_mese: f.querySelector('#r-soglia').value,
-        verifica: f.querySelector('#r-ver').value } }, 'Regole salvate.', f));
+        verifica: f.querySelector('#r-ver').value, usa_turni: f.querySelector('#r-turni').value === 'true' } }, 'Regole salvate.', f));
     });
   }
   function foglioMansione(m) {
