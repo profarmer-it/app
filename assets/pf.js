@@ -23,7 +23,9 @@ const PF = (() => {
   };
   const VAPID = 'BBMiPSY2ADgUWEiZE7vpPz6aJLnfxfM-rUjhZKuNp2nQh8nv7NSMChvyL_MMjIEUnc1c3CZO_OflRINeQX_nZo4';
   const LIB = {
-    xlsx: 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
+    // dal 22/12/2026 la copia sta qui (scaricata da cdnjs, impronta sha512 uguale a quella pubblicata):
+    // niente script esterni con l'accesso del titolare, e l'Excel si fa anche senza rete
+    xlsx: 'assets/vendor/xlsx-0.18.5.full.min.js'
   };
   const INDIRIZZO = 'https://easy.profarmer.it/';
   const DEMO = new URLSearchParams(location.search).has('demo');
@@ -35,8 +37,8 @@ const PF = (() => {
 
   let sb = null, A = null, emailAccesso = '', orologio = null;
   let settimana = Conti.lunediDi(Conti.oggi()), mese = Conti.oggi().slice(0, 7), datiMese = null;
-  let paghe = null;
-  let giornoVisto = Conti.oggi();          // il giorno della settimana mostrato sul telefono                         // { persona: paga oraria netta }, solo per il titolare (dal 31/10/2026)
+  let paghe = null;                        // { persona: paga oraria netta }, solo per il titolare (dal 31/10/2026)
+  let giornoVisto = Conti.oggi();          // il giorno della settimana mostrato sul telefono
   const app = () => document.getElementById('app');
   /* La lingua (3/11/2026): prima dell'accesso quella scelta sul telefono o del
      telefono; dopo, quella della persona. Il titolare usa l'italiano. */
@@ -237,7 +239,7 @@ const PF = (() => {
         return torna(L('Hai chiesto il codice da poco: aspetta un minuto e riprova.'));
       }
       if (/signup|not allowed|not found|user/i.test(m)) return crea
-        ? torna('Le registrazioni non sono ancora aperte: scrivi a info@profarmer.it.')
+        ? torna(L('Non riesco a creare l’account con questa e-mail: controlla che sia scritta bene e riprova.'))
         : torna(L('Questa e-mail non ha ancora un account: torna all’accesso e tocca «Avanti».'));
       torna(noRete());
     }).catch(() => torna(noRete()));
@@ -454,10 +456,16 @@ const PF = (() => {
     });
   }
   function esci() {
+    // timbrature ancora sul telefono: partono solo se questa persona rientra da qui (22/12/2026)
+    const n = A && A.io ? codaMia() : 0;
+    if (n && !DEMO && !confirm(L('Hai {n} timbrature salvate sul telefono che non sono ancora partite: partiranno solo quando rientri da questo telefono. Vuoi uscire lo stesso?', { n }))) return;
     togliNotifiche().finally(() => {
       if (DEMO) { location.href = location.pathname; return; }
       scrivi(K_ATTESA, null); scrivi(K_COPIA, null);
       paghe = null; datiMese = null; esco = true;
+      // niente della persona di prima per chi entra dopo sullo stesso telefono (22/12/2026)
+      formRichiesta.valori = null; emailAccesso = '';
+      try { sessionStorage.removeItem(K_INVITI_DOPO); } catch (e) {}
       // solo su questo telefono: gli altri dispositivi della persona restano dentro (20/12/2026)
       collegamento().auth.signOut({ scope: 'local' }).catch(() => {}).then(() => { esco = false; A = null; location.hash = ''; mostraAccesso(); });
     });
@@ -594,14 +602,14 @@ const PF = (() => {
     app().className = v === 'mese' || (v === 'turni' && titolare() && (A.tipi || []).length) ? 'largo' : '';
     if (!A.attiva) {
       app().innerHTML = barraDemo() + `<div class="accesso"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer">
-        <h1>${L('Easy è in pausa')}</h1><p class="sotto">${L('Per la tua azienda l’app non è attiva in questo momento. Chiedi al titolare.')}</p>
+        <h1>${L('Easy è in pausa')}</h1><p class="sotto">${titolare() ? 'Per la tua azienda Easy non è attiva in questo momento: scrivi a Pro Farmer (info@profarmer.it).' : L('Per la tua azienda l’app non è attiva in questo momento. Chiedi al titolare.')}</p>
         ${amministratore() ? '<button class="btn" data-az="amm-elenco">Aziende di Easy</button>' : ''}
         <button class="btn sec" data-az="esci">${L('Esci')}</button></div>`;
       return;
     }
     if (!A.azienda.nomina) { vNomina(); return; }
     app().innerHTML = barraDemo()
-      + (titolo ? `<header class="testa"><h1>${titolo}</h1>${v === 'oggi' ? '' : ''}</header>`
+      + (titolo ? `<header class="testa"><h1>${titolo}</h1></header>`
         : `<header class="testa"><img class="logo" src="assets/logo-bianco.png" alt="Pro Farmer"></header>`)
       // l'entrata della pagina si anima solo cambiando pagina, non a ogni aggiornamento dei dati (20/12/2026)
       + `<main class="corpo${v !== ultimaVista ? ' entra' : ''}" id="corpo">${da()}</main>`
@@ -688,7 +696,8 @@ const PF = (() => {
     const persone = A.persone.filter(p => p.attivo !== false);
     const di = Conti.valide(A.timbrature).length && A.timbrature.filter(t => Conti.roma(t.quando).giorno === oggi)
       .sort((x, y) => y.quando.localeCompare(x.quando));
-    const mancanti = Conti.valide(A.timbrature).filter(t => t.verso === 'entrata' && (Date.now() - new Date(t.quando)) > 14 * 3600e3
+    // la stessa soglia di «dentro»: ore di contratto + 5, non 14 ore fisse (22/12/2026)
+    const mancanti = Conti.valide(A.timbrature).filter(t => t.verso === 'entrata' && (Date.now() - new Date(t.quando)) > Conti.apertaMs(persona(t.persona))
       && (Date.now() - new Date(t.quando)) < 4 * 86400e3
       && !Conti.valide(A.timbrature).some(u => u.persona === t.persona && u.quando > t.quando));
     return `<p class="sotto">${dataLunga(oggi)}</p>
@@ -754,9 +763,9 @@ const PF = (() => {
       <p class="sotto" style="text-align:center">${verifica !== 'nessuna' ? L('Quando premi, l’app registra dove sei solo in quel momento. Nessun tracciamento.')
         : ''}</p>
       <div id="avvisi-box"></div>
-      ${coda.length ? `<div class="avviso">${L('Timbrature salvate sul telefono: {n}. Partono da sole quando torna la rete.', { n: coda.length })}</div>` : ''}
+      ${coda.length ? `<div class="avviso">${L('Timbrature salvate sul telefono: {n}. Partono da sole quando torna la rete.', { n: coda.length })} ${L('Il titolare vedrà l’ora in cui le hai fatte e la confermerà lui.')}</div>` : ''}
       ${rifiutateMie().map(c => `<div class="avviso rosso">${L('Questa timbratura non è stata registrata: {verso} del {giorno} alle {ora}.', { verso: L(c.args.p_verso || ''), giorno: dataIt(Conti.roma(c.args.p_ora_telefono).giorno), ora: bdi(ora(c.args.p_ora_telefono)) })}
-        <br><span class="sotto">${esc(c.motivo || '')}</span><br>${L('Dillo al titolare: la segna lui.')}
+        <br><span class="sotto">${esc(L(c.motivo || ''))}</span><br>${L('Dillo al titolare: la segna lui.')}
         <button class="link" data-az="rifiutata-vista" data-chiave="${esc(c.args.p_chiave)}">${L('Ho capito')}</button></div>`).join('')}
       ${conTurni() ? `<div class="scheda"><h2 class="sezione" style="margin:0 0 2px">${L('Il tuo turno di oggi')}</h2>
         ${turni.length ? turni.map(t => `<div class="riga"><span>${esc(t.mansione)}${t.nota ? ` <small class="sotto">${esc(t.nota)}</small>` : ''}</span><span class="dx">${bdi(`${t.inizio}–${t.fine}`)}</span></div>`).join('')
@@ -814,7 +823,8 @@ const PF = (() => {
   }
   function fermaOrologio() { if (orologio) clearInterval(orologio); orologio = null; }
 
-  function esito(ok, titolo, testo, dopo) {
+  // resta: il messaggio non si chiude da solo, serve «Chiudi» (timbratura senza rete, 22/12/2026)
+  function esito(ok, titolo, testo, dopo, resta) {
     const el = document.createElement('div');
     el.className = 'esito ' + (ok ? 'ok' : 'no'); el.setAttribute('role', 'alert');
     el.innerHTML = `<div class="segno">${ok
@@ -825,7 +835,7 @@ const PF = (() => {
     if (navigator.vibrate) navigator.vibrate(ok ? 80 : [60, 60, 60]);
     const via = () => { el.remove(); if (dopo) dopo(); };
     el.querySelector('button').addEventListener('click', via);
-    setTimeout(() => { if (el.isConnected) via(); }, ok ? 3500 : 6000);
+    if (!resta) setTimeout(() => { if (el.isConnected) via(); }, ok ? 3500 : 6000);
   }
 
   /* ------------------------------------------------- la coda senza rete */
@@ -989,15 +999,15 @@ const PF = (() => {
   function foglioTipi() {
     foglio('I turni', `<p class="sotto">I turni-tipo della settimana: nome, stalla e orario. L'orario vale per i turni messi da qui in avanti.</p>
       ${A.tipi.map(y => `<div class="scheda tipo-riga" data-id="${y.id}">
-        <div class="due"><div class="campo"><label>Nome</label><input data-k="nome" value="${esc(y.nome)}"></div>
-          <div class="campo"><label>Stalla</label><input data-k="area" value="${esc(y.area || '')}"></div></div>
+        <div class="due"><div class="campo"><label for="tt-n-${y.id}">Nome</label><input id="tt-n-${y.id}" data-k="nome" value="${esc(y.nome)}"></div>
+          <div class="campo"><label for="tt-a-${y.id}">Stalla</label><input id="tt-a-${y.id}" data-k="area" value="${esc(y.area || '')}"></div></div>
         <div class="orari"><input type="time" data-k="inizio" value="${y.inizio}" aria-label="Inizio"><span>–</span><input type="time" data-k="fine" value="${y.fine}" aria-label="Fine">
           <span>e poi</span><input type="time" data-k="inizio2" value="${y.inizio2 || ''}" aria-label="Inizio dopo la pausa"><span>–</span><input type="time" data-k="fine2" value="${y.fine2 || ''}" aria-label="Fine dopo la pausa"></div>
         <label class="spunta"><input type="checkbox" data-k="togli"> <span>Non lo uso più</span></label></div>`).join('')}
       <div class="scheda tipo-riga" data-id="">
         <b>+ Nuovo turno</b>
-        <div class="due"><div class="campo"><label>Nome</label><input data-k="nome" placeholder="Turno lungo"></div>
-          <div class="campo"><label>Stalla</label><input data-k="area" placeholder="Stalla nuova"></div></div>
+        <div class="due"><div class="campo"><label for="tt-n-nuovo">Nome</label><input id="tt-n-nuovo" data-k="nome" placeholder="Turno lungo"></div>
+          <div class="campo"><label for="tt-a-nuovo">Stalla</label><input id="tt-a-nuovo" data-k="area" placeholder="Stalla nuova"></div></div>
         <div class="orari"><input type="time" data-k="inizio" aria-label="Inizio"><span>–</span><input type="time" data-k="fine" aria-label="Fine">
           <span>e poi</span><input type="time" data-k="inizio2" aria-label="Inizio dopo la pausa"><span>–</span><input type="time" data-k="fine2" aria-label="Fine dopo la pausa"></div>
         <input type="checkbox" data-k="togli" hidden></div>
@@ -1195,8 +1205,11 @@ const PF = (() => {
     foglio(`La paga di ${p.nome}`, `<div class="campo"><label for="g-paga">Paga oraria netta, € all’ora</label>
         <input id="g-paga" type="text" inputmode="decimal" autocomplete="off" value="${paghe && paghe[pid] != null ? String(paghe[pid]).replace('.', ',') : ''}" placeholder="8,00"></div>
       <p class="sotto">La vedi solo tu, nel cruscotto del mese.</p><p class="errore" id="g-err"></p><button class="btn pieno" id="g-salva">Salva</button>`, f => {
-      f.querySelector('#g-salva').addEventListener('click', () => salvaPaga(pid, f.querySelector('#g-paga').value).then(() => { chiudiFoglio(); toast('Paga salvata.'); disegna(); })
-        .catch(e => { f.querySelector('#g-err').textContent = motivo(e); }));
+      f.querySelector('#g-salva').addEventListener('click', ev => {
+        const b = ev.currentTarget; if (b.disabled) return; b.disabled = true;   // niente doppio tocco (22/12/2026)
+        salvaPaga(pid, f.querySelector('#g-paga').value).then(() => { chiudiFoglio(); toast('Paga salvata.'); disegna(); })
+          .catch(e => { b.disabled = false; f.querySelector('#g-err').textContent = motivo(e); });
+      });
     });
   }
   function salvaPaga(pid, v) {
@@ -1238,8 +1251,24 @@ const PF = (() => {
         || '<tr><td colspan="4" class="lista-vuota">Niente in questo mese.</td></tr>'}</table></div>
       <p class="sotto">Per correggere un orario: Oggi → tocca la timbratura, oppure «Timbra per qualcuno a un'altra ora».</p>`);
   }
-  // nell'Excel le ore con due decimali; i totali sono calcolati al minuto (20/12/2026)
-  const due = n => Math.round(n * 100) / 100;
+  /* Nell'Excel le ore sono in ore e minuti (formato [h]:mm), al minuto (22/12/2026): con due
+     decimali 7:20 diventava 7,33 e la somma della colonna non tornava col riepilogo (219,90 su 220). */
+  const due = n => Math.round(n * 60) / 60;
+  const COLONNE_ORE = ['Ore lavorate', 'Pausa tolta', 'Ordinario', 'Straordinario', 'Permesso (ore)', 'Permessi (ore)'];
+  function foglioOre(X, righe) {
+    const ws = X.utils.json_to_sheet(righe);
+    if (!ws['!ref']) return ws;
+    const r = X.utils.decode_range(ws['!ref']);
+    for (let c = r.s.c; c <= r.e.c; c++) {
+      const h = ws[X.utils.encode_cell({ r: 0, c })];
+      if (!h || !COLONNE_ORE.includes(h.v)) continue;
+      for (let i = 1; i <= r.e.r; i++) {
+        const x = ws[X.utils.encode_cell({ r: i, c })];
+        if (x && x.t === 'n') { x.v = Math.round(x.v * 60) / 1440; x.z = '[h]:mm'; }
+      }
+    }
+    return ws;
+  }
   function righeExcel(f) {
     return f.giorni.map(g => ({
       Giorno: g.giorno.split('-').reverse().join('/'), 'Giorno della settimana': GIORNI[Conti.giornoSettimana(g.giorno)],
@@ -1257,8 +1286,8 @@ const PF = (() => {
         'Giorni di presenza': f.totale.presenze, 'Ore lavorate': due(f.totale.lavoro), Ordinario: due(f.totale.ordinario),
         Straordinario: due(f.totale.straordinario), 'Ferie (giorni)': f.totale.ferie, 'Riposi (giorni)': f.totale.riposo,
         'Malattia (giorni)': f.totale.malattia, 'Permessi (ore)': due(f.totale.permesso), 'Giorni con timbratura mancante': f.totale.mancanti }));
-      X.utils.book_append_sheet(wb, X.utils.json_to_sheet(riep), 'Riepilogo');
-      ff.forEach(f => X.utils.book_append_sheet(wb, X.utils.json_to_sheet(righeExcel(f)), nome(f.persona).replace(/[\\/?*[\]:]/g, '').slice(0, 31) || 'Persona'));
+      X.utils.book_append_sheet(wb, foglioOre(X, riep), 'Riepilogo');
+      ff.forEach(f => X.utils.book_append_sheet(wb, foglioOre(X, righeExcel(f)),nome(f.persona).replace(/[\\/?*[\]:]/g, '').slice(0, 31) || 'Persona'));
       X.writeFile(wb, `Presenze ${A.azienda.ragione} ${mese}.xlsx`.replace(/[\\/:*?"<>|]/g, ''));
     }).catch(e => toast(e.message));
   }
@@ -1528,7 +1557,7 @@ const PF = (() => {
         <button class="btn sec pieno" style="margin-top:10px" data-az="mansione">+ Scrivi un compito</button></div>
       <h2 class="sezione">Regole del foglio ore</h2>
       <div class="scheda"><div class="riga"><span>Pausa</span><span class="dx">${A.azienda.pausa_minuti ? `${A.azienda.pausa_minuti} min oltre ${A.azienda.pausa_dopo_ore} ore` : 'nessuna'}</span></div>
-        <div class="riga"><span>Promemoria a chi non timbra</span><span class="dx">${A.azienda.ritardo_minuti} min dopo l’inizio del turno</span></div>
+        ${conTurni() ? `<div class="riga"><span>Promemoria a chi non timbra</span><span class="dx">${A.azienda.ritardo_minuti} min dopo l’inizio del turno</span></div>` : ''}
         <div class="riga"><span>Avviso straordinari</span><span class="dx">oltre ${A.azienda.soglia_straordinari_mese} ore al mese</span></div>
         <div class="riga"><span>Controllo quando si timbra dal telefono</span><span class="dx">${{ posizione: 'registra la posizione di quel momento', nessuna: 'nessuno' }[A.azienda.verifica] || 'registra la posizione di quel momento'}</span></div>
         <button class="btn sec pieno" style="margin-top:10px" data-az="regole">Cambia le regole</button></div>
@@ -1575,7 +1604,7 @@ const PF = (() => {
         salvaE('pf_salva_persona', { p: { id: p ? p.id : '', nome: f.querySelector('#p-nome').value, cognome: f.querySelector('#p-cognome').value,
           email: f.querySelector('#p-email').value, ore_giorno: f.querySelector('#p-ore').value, attivo: att ? att.checked : undefined,
           ...(naz ? { nazionalita: naz.value, lingua: lin.value } : {}) } },
-          p ? 'Salvato.' : 'Aggiunto. Ora mettigli l’e-mail e mandagli l’accesso.', f);
+          p ? 'Salvato.' : f.querySelector('#p-email').value.trim() ? 'Aggiunto. Ora apri la sua scheda e tocca «Manda l’accesso».' : 'Aggiunto. Ora mettigli l’e-mail e mandagli l’accesso.', f);
       });
       const inv = f.querySelector('#p-invita'); if (inv) inv.addEventListener('click', () => invita(p, inv));
     });
@@ -1655,21 +1684,30 @@ const PF = (() => {
     (v === 'posizione' ? posizioneOra() : Promise.resolve(null)).then(pos => {
       const args = { p_verso: verso, p_ora_telefono: quando, p_chiave: chiave, p_codice: null,
         p_lat: pos ? pos.lat : null, p_lon: pos ? pos.lon : null, p_precisione: pos ? pos.precisione : null };
-      // con la rete vale l'ora del server; quella del telefono solo per la coda senza rete (20/12/2026)
-      rpcTempo('pf_timbra_io', { ...args, p_ora_telefono: null }, 12000).then(r => {
+      /* Se sul telefono ci sono timbrature non ancora partite, prima partono quelle:
+         un'uscita non deve arrivare prima dell'entrata rimasta in coda (22/12/2026).
+         Se la coda non si svuota, anche questa va in coda, dietro alle altre. */
+      const prima = codaMia() ? svuotaCoda().then(() => codaMia()) : Promise.resolve(0);
+      prima.then(resta => {
+        if (resta) return Promise.reject(new Error('coda'));
+        // con la rete vale l'ora del server; quella del telefono solo per la coda senza rete (20/12/2026)
+        return rpcTempo('pf_timbra_io', { ...args, p_ora_telefono: null }, 12000);
+      }).then(r => {
         // dal 7/11/2026 niente dentro / fuori: la posizione va nel registro di 30 giorni (55)
         const nota = r.area === 'nd' ? ' ' + L('Segnata senza posizione: dai il permesso della posizione all’app.') : '';
         esito(true, r.verso === 'entrata' ? L('Entrata') : L('Uscita'), L(r.gia ? 'Era già segnata alle {ora}.' : 'Alle {ora}.', { ora: ora(r.quando) }) + nota);
         aggiorna();
       }).catch(e => {
-        if (e.delDatabase) { esito(false, L('Non segnata'), e.message); disegna(); return; }
+        if (e.delDatabase) { esito(false, L('Non segnata'), L(e.message)); disegna(); return; }
         metti({ tipo: 'io', args });
         A.timbrature.push({ id: chiave, persona: A.io.id, verso, quando, modo: 'telefono', valida: true, inCoda: true });
         salvaCopia();
-        // dal 103 (Giulio, 20/12/2026) il dipendente non sceglie l'ora: vale quella d'arrivo, il titolare la corregge
-        esito(true, L('Salvata sul telefono'), L('Sei senza rete: la timbratura delle {ora} parte appena torna il segnale.', { ora: ora(quando) })
-          + ' ' + L('Senza rete: la timbratura vale dall’ora in cui arriva. Se l’ora è sbagliata, la corregge il titolare.'));
+        /* dal 103 (Giulio, 20/12/2026) il dipendente non sceglie l'ora: arriva con l'ora d'arrivo e
+           il titolare vede anche quella del telefono e la conferma. Una frase sola, che resta finché
+           non si tocca «Chiudi» (22/12/2026: prima due frasi in contraddizione, chiuse dopo 3,5 s). */
+        esito(true, L('Salvata sul telefono'), L('Sei senza rete. La timbratura è salvata sul telefono e parte da sola appena torna il segnale. Il titolare vedrà che l’hai fatta alle {ora} e confermerà lui l’ora.', { ora: ora(quando) }), null, true);
         disegna();
+        if (e.message === 'coda') setTimeout(() => svuotaCoda(), 2000);
       });
     });
   }
@@ -1846,7 +1884,18 @@ const PF = (() => {
     v.addEventListener('click', ev => { if (ev.target === v) chiudiFoglio(); });
     f.querySelector('.chiudi').addEventListener('click', chiudiFoglio);
     if (dopo) dopo(f);
-    const primo = f.querySelector('input,select,textarea'); if (primo && matchMedia('(pointer:fine)').matches) primo.focus();
+    /* Il focus entra nel foglio anche sul telefono (VoiceOver, TalkBack) e Tab gira dentro
+       il foglio, senza finire sulla pagina dietro (22/12/2026). Con il mouse va sul primo campo. */
+    const primo = f.querySelector('input,select,textarea');
+    if (primo && matchMedia('(pointer:fine)').matches) primo.focus();
+    else { f.setAttribute('tabindex', '-1'); f.focus({ preventScroll: true }); }
+    f.addEventListener('keydown', ev => {
+      if (ev.key !== 'Tab') return;
+      const t = [...f.querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.offsetParent !== null);
+      if (!t.length) return;
+      if (ev.shiftKey && (document.activeElement === t[0] || document.activeElement === f)) { ev.preventDefault(); t[t.length - 1].focus(); }
+      else if (!ev.shiftKey && document.activeElement === t[t.length - 1]) { ev.preventDefault(); t[0].focus(); }
+    });
     return f;
   }
   // 20/12/2026: il foglio scende invece di sparire, Esc lo chiude, il focus torna dove era
@@ -1860,15 +1909,17 @@ const PF = (() => {
     if (d && d.isConnected && d.focus) d.focus({ preventScroll: true });
   }
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && document.querySelector('.velo:not(.esce)')) chiudiFoglio(); });
-  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') chiudiFoglio(); });
   function salvaE(funz, args, msg, f) {
-    const b = f && f.querySelector('.btn:not(.chiaro):not(.sec):not(.rosso)');
+    // tutti i pulsanti del foglio fermi finché il server risponde, anche «annullala» (22/12/2026)
+    const bb = f ? [...f.querySelectorAll('button.btn')].filter(x => !x.disabled) : [];
     const err = f && f.querySelector('.errore');
-    if (b) b.disabled = true;
+    if (f && f.dataset.occupato) return Promise.resolve();
+    if (f) f.dataset.occupato = '1';
+    bb.forEach(x => { x.disabled = true; });
     return rpc(funz, args).then(r => {
       if (r && r.ok === false) throw Object.assign(new Error(r.motivo || 'Non salvato.'), { delDatabase: true });
       chiudiFoglio(); aggiorna(typeof msg === 'function' ? msg(r) : msg); return r;
-    }).catch(e => { if (b) b.disabled = false; if (err) err.textContent = motivo(e); else toast(motivo(e)); });
+    }).catch(e => { if (f) delete f.dataset.occupato; bb.forEach(x => { x.disabled = false; }); if (err) err.textContent = motivo(e); else toast(motivo(e)); });
   }
 
   /* ----------------------------------------------- timbrare per un altro */
@@ -2065,7 +2116,15 @@ const PF = (() => {
     const b = ev.target.closest('[data-az]');
     if (!b || !AZ[b.dataset.az]) return;
     if (b.tagName === 'A') ev.preventDefault();
-    AZ[b.dataset.az](b.tagName === 'A' ? ev : b, ev);
+    // niente doppio tocco (22/12/2026): se l'azione manda qualcosa al server, il pulsante resta
+    // fermo finché non risponde (Pubblica e avvisa, Approva/Rifiuta, Ritira, …)
+    if (b.dataset.occupato) return;
+    const r = AZ[b.dataset.az](b.tagName === 'A' ? ev : b, ev);
+    if (r && typeof r.then === 'function' && b.tagName === 'BUTTON') {
+      b.dataset.occupato = '1'; b.disabled = true;
+      const libera = () => { delete b.dataset.occupato; if (b.isConnected) b.disabled = false; };
+      r.then(libera, libera);
+    }
   });
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Enter' && ev.target.matches('tr[data-az]')) ev.target.click();

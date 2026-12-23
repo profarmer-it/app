@@ -43,28 +43,42 @@ self.addEventListener('fetch', ev => {
   const req = ev.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // le librerie da cdnjs (lettore QR, Excel) restano in copia: servono anche dopo
+  // le librerie da cdnjs restano in copia (dal 22/12/2026 la libreria dell'Excel sta in assets/vendor/)
   const cdn = url.origin === 'https://cdnjs.cloudflare.com';
   if (url.origin !== location.origin && !cdn) return;
 
   if (req.mode === 'navigate') {
     const pagina = './';
+    const indice = /^\/(index\.html)?$/.test(url.pathname);
+    const fileDi = html => [...html.matchAll(/(?:href|src)="([^"#:]+\?v=[^"]+)"/g)].map(m => m[1]);
     // con segnale debole la rete può non rispondere per molto: dopo 4 secondi si apre la
     // copia sul telefono, e la pagina nuova (se arriva) resta per la prossima volta (20/12/2026)
     ev.respondWith((async () => {
       const rete = fetch(req);
       // la pagina nuova si tiene solo dopo aver messo da parte i suoi script e stili (?v= nuovi): con il
-      // segnale che cade a metà la copia resta quella di prima, che funziona (20/12/2026)
+      // segnale che cade a metà la copia resta quella di prima, che funziona (20/12/2026).
+      // Poi via le copie dei ?v= che la pagina nuova non usa più (22/12/2026: prima restavano per sempre).
       ev.waitUntil(rete.then(async r => {
-        if (!r.ok || !/^\/(index\.html)?$/.test(url.pathname)) return;
+        if (!r.ok || !indice) return;
         const copiaPagina = r.clone(), html = await r.clone().text(), cache = await caches.open(CACHE);
-        const file = [...html.matchAll(/(?:href|src)="([^"#:]+\?v=[^"]+)"/g)].map(m => m[1]);
+        const file = fileDi(html);
         for (const f of file) if (!(await cache.match(f))) { const x = await fetch(f); if (!x.ok) return; await cache.put(f, x); }
         await cache.put(pagina, copiaPagina);
+        const giuste = new Set(file.map(f => new URL(f, self.registration.scope).href));
+        for (const k of await cache.keys()) if (/[?&]v=/.test(k.url) && !giuste.has(k.url)) await cache.delete(k);
       }).catch(() => null));
       const copia = async () => (await caches.match(req)) || (await caches.match(pagina));
       try {
         const r = await Promise.race([rete, new Promise((_, ko) => setTimeout(() => ko(new Error('lenta')), 4000))]);
+        /* Dal 22/12/2026: una risposta d'errore (GitHub giù, 404, 503) non prende il posto della
+           copia buona; e la pagina nuova si apre solo se i suoi script sono già sul telefono,
+           se no si apre la copia di prima e la nuova arriva in sottofondo per la prossima volta
+           (con il segnale che cade a metà l'app restava ferma su «Apro l'app…»). */
+        if (!r.ok) return (await copia()) || r;
+        if (indice) {
+          const html = await r.clone().text(), cache = await caches.open(CACHE);
+          for (const f of fileDi(html)) if (!(await cache.match(f))) { const c = await copia(); if (c) return c; break; }
+        }
         return r;
       } catch (e) {
         const c = await copia();
