@@ -1197,14 +1197,14 @@ const PF = (() => {
       </table></div>
       ${manca.length ? `<p class="sotto">Manca la paga oraria di ${manca.map(r => esc(r.f.persona.nome)).join(', ')}: la metti nella sua scheda (Altro → Persone) o con «metti».</p>` : ''}
       <p class="sotto">Netto = ore lavorate del mese × paga oraria netta, straordinari compresi alla stessa paga. Riposi: dichiarati + senza timbrature. «Senza timbrature» sono i giorni passati
-        in cui non ha timbrato e non aveva ferie, riposo o malattia. Questa pagina la vedi solo tu: i dipendenti non vedono la paga.</p>
+        in cui non ha timbrato e non aveva ferie, riposo o malattia. I dipendenti non vedono la paga: la vedi tu, e Pro Farmer quando ti dà assistenza.</p>
       <h2 class="sezione">Ore, straordinari e assenze</h2>`;
   }
   function foglioPaga(pid) {
     const p = persona(pid);
     foglio(`La paga di ${p.nome}`, `<div class="campo"><label for="g-paga">Paga oraria netta, € all’ora</label>
         <input id="g-paga" type="text" inputmode="decimal" autocomplete="off" value="${paghe && paghe[pid] != null ? String(paghe[pid]).replace('.', ',') : ''}" placeholder="8,00"></div>
-      <p class="sotto">La vedi solo tu, nel cruscotto del mese.</p><p class="errore" id="g-err"></p><button class="btn pieno" id="g-salva">Salva</button>`, f => {
+      <p class="sotto">La vedi tu nel cruscotto del mese, e Pro Farmer quando ti dà assistenza; i dipendenti no.</p><p class="errore" id="g-err"></p><button class="btn pieno" id="g-salva">Salva</button>`, f => {
       f.querySelector('#g-salva').addEventListener('click', ev => {
         const b = ev.currentTarget; if (b.disabled) return; b.disabled = true;   // niente doppio tocco (22/12/2026)
         salvaPaga(pid, f.querySelector('#g-paga').value).then(() => { chiudiFoglio(); toast('Paga salvata.'); disegna(); })
@@ -1313,10 +1313,9 @@ const PF = (() => {
      Dal 3/11/2026 dentro Easy, per l'amministratore (l'account Pieve
      Ecoenergia), non più in Riposa Pro: le richieste di chi ha creato
      l'account (abilita, collegando il cliente piùLact, o rifiuta col motivo),
-     le aziende con il piano, l'attivazione a mano. Dal 20/12/2026 (Giulio) l'amministratore
+     le aziende (attiva o sospesa, senza piani né prezzi dal 23/12/2026), l'attivazione a mano. Dal 20/12/2026 (Giulio) l'amministratore
      è Pro Farmer e con «Entra» lavora in ogni azienda come il titolare (100). */
-  const PIANI = { regalo: 'Regalo piùLact', abbonamento: 'Abbonamento', prova: 'Prova 60 giorni' };
-  const STATI_APP = { attivo: 'Attiva', sospeso: 'Sospesa', chiuso: 'Chiusa' };
+  const STATI_APP = { attivo: 'Attiva', sospeso: 'Sospesa' };   // un solo stato senza scadenza, più la sospensione a mano (Giulio, 23/12/2026)
   let amm = null;   // { richieste, aziende, clienti }
   function vAziende() {
     setTimeout(() => caricaAziende().then(() => { const el = document.getElementById('aziende-dati'); if (el) el.innerHTML = disegnaAziende(); })
@@ -1430,17 +1429,14 @@ const PF = (() => {
     const azienda = a => {
       const b = a.abbonamento || {}, t = (a.titolari || [])[0] || {};
       return `<div class="scheda" style="display:flex;flex-direction:column;gap:8px">
-        <div class="riga" style="border:0;padding:0"><b>${esc(a.ragione)}</b><span class="chip${b.stato === 'attivo' ? ' verde' : ''}">${esc(PIANI[b.piano] || '—')} · ${esc(STATI_APP[b.stato] || 'senza piano')}</span></div>
+        <div class="riga" style="border:0;padding:0"><b>${esc(a.ragione)}</b><span class="chip${b.stato === 'attivo' ? ' verde' : ' rosso'}">${esc(STATI_APP[b.stato] || 'Non attiva')}</span></div>
         <p class="sotto">${esc([a.comune, a.provincia].filter(Boolean).join(' '))}${a.cliente_id ? ' · cliente piùLact' : ''} · ${a.persone} ${a.persone === 1 ? 'persona' : 'persone'} · ultimo uso ${a.ultimo_uso ? dataIt(Conti.roma(a.ultimo_uso).giorno) : 'mai'}<br>
           Titolare: ${esc(t.nome || '—')} · ${esc(t.email || '')} · ${t.invitato ? 'accesso mandato il ' + dataIt(Conti.roma(t.invitato).giorno) : 'accesso da mandare'}
           · ${a.nomina ? 'nomina accettata il ' + dataIt(Conti.roma(a.nomina.il).giorno) : '<b>nomina da accettare</b>'}</p>
-        ${b.id ? `<details><summary class="sotto">Cambia il piano</summary><form class="campo" data-piano="${b.id}" novalidate style="gap:10px;margin-top:8px">
-          <div class="due"><div class="campo"><label>Piano</label><select name="piano">${Object.entries(PIANI).map(([k, n]) => `<option value="${k}"${b.piano === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
-            <div class="campo"><label>Stato</label><select name="stato">${Object.entries(STATI_APP).map(([k, n]) => `<option value="${k}"${b.stato === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div></div>
-          <div class="due"><div class="campo"><label>Fino al (vuoto = senza scadenza)</label><input type="date" name="fino_al" value="${esc(b.fino_al || '')}"></div>
-            <div class="campo"><label>Prezzo al mese (€)</label><input type="number" step="0.01" min="0" name="prezzo_mese" value="${esc(b.prezzo_mese ?? '')}"></div></div>
-          <div class="campo"><label>Nota</label><input name="nota" value="${esc(b.nota || '')}"></div>
-          <p class="errore"></p><button class="btn">Salva il piano</button></form></details>` : ''}
+        ${b.id ? `<details><summary class="sotto">${b.stato === 'attivo' ? 'Sospendi o cambia la nota' : 'Riattiva o cambia la nota'}</summary><form class="campo" data-piano="${b.id}" novalidate style="gap:10px;margin-top:8px">
+          <div class="campo"><label for="st-${b.id}">Easy per questa azienda</label><select id="st-${b.id}" name="stato">${Object.entries(STATI_APP).map(([k, n]) => `<option value="${k}"${b.stato === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="campo"><label for="nt-${b.id}">Nota</label><input id="nt-${b.id}" name="nota" value="${esc(b.nota || '')}"></div>
+          <p class="errore"></p><button class="btn">Salva</button></form></details>` : ''}
         ${A && A.azienda && A.azienda.id === a.id ? '<p class="sotto"><b>Sei dentro questa azienda.</b></p>'
           : `<button class="btn" data-az="entra-azienda" data-id="${a.id}">Entra in questa azienda</button>`}
         ${t.id ? `<button class="btn sec" data-az="invita-titolare" data-id="${t.id}">${t.invitato ? 'Rimanda l’accesso al titolare' : 'Manda l’accesso al titolare'}</button>` : ''}</div>`;
@@ -1483,7 +1479,6 @@ const PF = (() => {
     foglio('Attiva Easy per un’azienda', `
       <div class="campo"><label for="na-cliente">Cliente piùLact</label><select id="na-cliente"><option value="">— Azienda nuova, non cliente —</option>${cl.map(c =>
         `<option value="${c.id}">${esc(c.ragione)}${c.comune ? ' · ' + esc(c.comune) : ''}</option>`).join('')}</select></div>
-      <div class="campo"><label for="na-piano">Piano</label><select id="na-piano">${Object.entries(PIANI).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></div>
       <div class="campo"><label for="na-email">E-mail del titolare</label><input id="na-email" type="email" inputmode="email" autocapitalize="off"></div>
       <div class="due"><div class="campo"><label for="na-nome">Nome</label><input id="na-nome"></div><div class="campo"><label for="na-cognome">Cognome</label><input id="na-cognome"></div></div>
       <div id="na-nuova" class="campo" style="gap:10px">
@@ -1491,21 +1486,18 @@ const PF = (() => {
         <div class="due"><div class="campo"><label for="na-piva">P.IVA</label><input id="na-piva" inputmode="numeric"></div>
           <div class="campo"><label for="na-prov">Provincia (sigla)</label><input id="na-prov" maxlength="2" autocapitalize="characters"></div></div>
         <div class="campo"><label for="na-comune">Comune</label><input id="na-comune"></div></div>
-      <div class="due"><div class="campo"><label for="na-prezzo">Prezzo al mese (€)</label><input id="na-prezzo" type="number" step="0.01" min="0"></div>
-        <div class="campo"><label for="na-fino">Fino al (facoltativo)</label><input id="na-fino" type="date"></div></div>
       <div class="campo"><label for="na-nota">Nota</label><input id="na-nota"></div>
       <label class="spunta"><input type="checkbox" id="na-invita" checked> <span>Manda subito al titolare l’e-mail con l’accesso</span></label>
       <p class="errore" id="na-err"></p><button class="btn pieno" id="na-salva">Attiva</button>`, f => {
       const q = id => f.querySelector('#' + id);
-      const campi = () => { q('na-nuova').hidden = !!q('na-cliente').value; if (q('na-cliente').value) q('na-piano').value = 'regalo'; else if (q('na-piano').value === 'regalo') q('na-piano').value = 'prova'; };
+      const campi = () => { q('na-nuova').hidden = !!q('na-cliente').value; };
       q('na-cliente').addEventListener('change', campi); campi();
       q('na-salva').addEventListener('click', ev => {
-        const d = { cliente_id: q('na-cliente').value, piano: q('na-piano').value, email: q('na-email').value.trim(), nome: q('na-nome').value.trim(), cognome: q('na-cognome').value.trim(),
+        const d = { cliente_id: q('na-cliente').value, email: q('na-email').value.trim(), nome: q('na-nome').value.trim(), cognome: q('na-cognome').value.trim(),
           ragione: q('na-ragione').value.trim(), piva: q('na-piva').value.trim(), comune: q('na-comune').value.trim(), provincia: q('na-prov').value.trim(),
-          prezzo_mese: q('na-prezzo').value, fino_al: q('na-fino').value, nota: q('na-nota').value.trim() };
+          nota: q('na-nota').value.trim() };
         const err = t => { q('na-err').textContent = t; };
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return err('Serve l’e-mail del titolare.');
-        if (!d.cliente_id && d.piano === 'regalo') return err('Il regalo è per i clienti piùLact: scegli il cliente, o un altro piano.');
         if (!d.cliente_id && d.ragione.length < 2) return err('Scrivi la ragione sociale dell’azienda.');
         const b = ev.currentTarget; b.disabled = true; b.textContent = 'Attivo…';
         rpc('pf_attiva', { p: d })
@@ -1520,8 +1512,8 @@ const PF = (() => {
     ev.preventDefault();
     const d = Object.fromEntries(new FormData(f)), b = f.querySelector('.btn'), err = f.querySelector('.errore');
     b.disabled = true; b.textContent = 'Salvo…';
-    rpc('pf_cambia_abbonamento', { p: { id: f.dataset.piano, ...d } }).then(() => ricaricaAziende('Piano salvato.'))
-      .catch(e => { b.disabled = false; b.textContent = 'Salva il piano'; err.textContent = 'Non salvato: ' + motivo(e); });
+    rpc('pf_cambia_abbonamento', { p: { id: f.dataset.piano, ...d } }).then(() => ricaricaAziende(d.stato === 'sospeso' ? 'Salvato: Easy è sospesa per questa azienda.' : 'Salvato.'))
+      .catch(e => { b.disabled = false; b.textContent = 'Salva'; err.textContent = 'Non salvato: ' + motivo(e); });
   });
 
   // le modifiche fatte da Pro Farmer, come promette la nomina v7 (102, 20/12/2026): il titolare le vede qui
@@ -1542,7 +1534,7 @@ const PF = (() => {
     const persone = A.persone;
     const nr = Number(A.io.richieste_easy || 0);
     return `${amministratore() ? `<h2 class="sezione">Amministrazione di Easy</h2>
-      <a class="scheda riga cosa" href="#aziende" style="border:0"><span><b>Aziende di Easy</b><br><span class="sotto">Richieste di attivazione, aziende e piani</span></span>
+      <a class="scheda riga cosa" href="#aziende" style="border:0"><span><b>Aziende di Easy</b><br><span class="sotto">Richieste di attivazione e aziende</span></span>
         <span class="dx">${nr ? `<span class="chip arancio">${nr} da decidere</span>` : '›'}</span></a>` : ''}
       ${modifichePf()}
       <h2 class="sezione">Persone</h2>
@@ -1574,6 +1566,9 @@ const PF = (() => {
   }
   function foglioPersona(p) {
     const tit = p && p.ruolo === 'titolare';
+    // 23/12/2026 (Giulio): Pro Farmer non cambia la scheda di un titolare (107)
+    if (tit && A.io.pro_farmer) return foglio(nome(p), `<p class="sotto">Titolare · ${esc(p.email || 'senza e-mail')} · ${esc(String(p.ore_giorno))} ore al giorno</p>
+      <div class="avviso">La scheda del titolare la cambia solo il titolare: Pro Farmer non può modificarla.</div>`, () => {});
     foglio(p ? nome(p) : 'Nuova persona', `
       <div class="due"><div class="campo"><label for="p-nome">Nome</label><input id="p-nome" value="${esc(p ? p.nome : '')}" autocomplete="off"></div>
         <div class="campo"><label for="p-cognome">Cognome</label><input id="p-cognome" value="${esc(p ? p.cognome : '')}" autocomplete="off"></div></div>
@@ -1584,7 +1579,7 @@ const PF = (() => {
         <div class="campo"><label for="p-lingua">Lingua dell’app</label><select id="p-lingua">${Lingue.ELENCO.map(l =>
           `<option value="${l.id}"${(p && p.lingua || 'it') === l.id ? ' selected' : ''}>${esc(l.nome)}</option>`).join('')}</select></div></div>`}
       <div class="campo"><label for="p-ore">Orario di contratto, ore al giorno</label><input id="p-ore" type="number" inputmode="decimal" min="0" max="16" step="0.5" value="${p ? p.ore_giorno : 9}"></div>
-      ${p ? `<div class="campo"><label for="p-paga">Paga oraria netta, € all’ora (la vedi solo tu, nel cruscotto)</label>
+      ${p ? `<div class="campo"><label for="p-paga">Paga oraria netta, € all’ora (nel cruscotto; i dipendenti non la vedono)</label>
         <input id="p-paga" type="text" inputmode="decimal" autocomplete="off" value="${paghe && paghe[p.id] != null ? String(paghe[p.id]).replace('.', ',') : ''}" placeholder="8,00"></div>` : ''}
       ${p && !tit && p.id !== A.io.id ? `<label class="spunta"><input type="checkbox" id="p-attivo"${p.attivo !== false ? ' checked' : ''}> <span>Lavora ancora qui (togli la spunta quando smette: le sue ore restano)</span></label>` : ''}
       <p class="errore" id="p-err"></p>
